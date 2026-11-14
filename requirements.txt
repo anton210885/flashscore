@@ -9,3 +9,4 @@ tzdata
 PySocks
 scikit-learn
 lightgbm
+xgboost-cpu
