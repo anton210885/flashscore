@@ -3,6 +3,7 @@
   python -m services.accounts_cli create-admin <name>
   python -m services.accounts_cli reset-password <name>
   python -m services.accounts_cli list
+  python -m services.accounts_cli admin-invite   (Link für ein Admin-Konto, Passwort wählt man im Browser)
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ def _ask_password() -> str:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("create-admin", "reset-password", "list"):
+    if not argv or argv[0] not in ("create-admin", "reset-password", "list", "admin-invite"):
         print(__doc__)
         return 1
     cmd = argv[0]
@@ -32,6 +33,11 @@ def main(argv: list[str]) -> int:
             for u in acc.list_users():
                 print(f"{u['id']:>3}  {u['username']:<20} {u['role']:<6} {'gesperrt' if u['disabled'] else 'aktiv':<9}"
                       f" erstellt {u['created_at']}  zuletzt {u['last_login'] or '—'}")
+            return 0
+        if cmd == "admin-invite":
+            inv = acc.create_invite(None, "Admin (Kommandozeile)", days=1, role="admin")
+            print(f"Admin-Einladung, 24 h gültig, einmalig: {inv['code']}")
+            print(f"Im Browser öffnen: http://flashscore:8000/?invite={inv['code']}")
             return 0
         if len(argv) < 2:
             print("Name fehlt.")

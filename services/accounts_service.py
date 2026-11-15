@@ -136,6 +136,10 @@ def connect() -> sqlite3.Connection:
         );
         """
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(invites)")}
+    if "role" not in cols:  # ältere accounts.db: Einladungen konnten nur normale Konten anlegen
+        conn.execute("ALTER TABLE invites ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+        conn.commit()
     return conn
 
 
@@ -321,7 +325,8 @@ def delete_session(token: Optional[str]) -> None:
 
 # ── Einladungen ───────────────────────────────────────────────────────────
 
-def create_invite(created_by: int, note: str = "", days: int = INVITE_DAYS) -> Dict[str, Any]:
+def create_invite(created_by: Optional[int], note: str = "", days: int = INVITE_DAYS,
+                  role: str = "user") -> Dict[str, Any]:
     """Neuer Code — wird nur jetzt im Klartext gezeigt."""
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne 0/O/1/I
     raw = "".join(secrets.choice(alphabet) for _ in range(12))
@@ -330,9 +335,10 @@ def create_invite(created_by: int, note: str = "", days: int = INVITE_DAYS) -> D
     conn = connect()
     try:
         cur = conn.execute(
-            "INSERT INTO invites (code_hash, hint, note, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO invites (code_hash, hint, note, created_by, created_at, expires_at, role) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (_sha(code), code[-4:], (note or "").strip()[:80], created_by, _iso(now),
-             _iso(now + timedelta(days=max(1, min(30, int(days)))))),
+             _iso(now + timedelta(days=max(1, min(30, int(days))))), "admin" if role == "admin" else "user"),
         )
         conn.commit()
         return {"id": cur.lastrowid, "code": code, "expires_at": _iso(now + timedelta(days=days))}
@@ -386,7 +392,7 @@ def register(code: str, username: str, password: str, ip: str = "") -> Dict[str,
             _fail(keys)
             raise AuthError("Einladungscode ungültig oder abgelaufen.")
         try:
-            user = create_user(username, password, "user", invited_by=inv["created_by"], conn=conn)
+            user = create_user(username, password, inv["role"] or "user", invited_by=inv["created_by"], conn=conn)
         except AuthError:
             conn.rollback()
             raise
