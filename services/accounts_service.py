@@ -98,6 +98,11 @@ def connect() -> sqlite3.Connection:
     if DB_PATH in _schema_ready:  # Tabellen nur einmal pro Prozess anlegen (jede Anfrage prüft die Sitzung)
         return conn
     _schema_ready.add(DB_PATH)
+    if os.name == "posix":
+        try:
+            os.chmod(DB_PATH, 0o600)  # nur der App-Benutzer darf die Konten lesen
+        except OSError:
+            pass
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS users (
