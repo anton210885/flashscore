@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import StrategyBuilderBlock from '../components/StrategyBuilderBlock'
+import { useAuth } from '../auth'
 
 const num = (v, d = 2) =>
   v == null || Number.isNaN(v) ? '—' : Number(v).toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -232,6 +233,7 @@ function StrategyDetail({ res, catalog }) {
 }
 
 export default function MLPage() {
+  const { isAdmin } = useAuth()
   const [tab, setTab] = useState('models')
   const [catalog, setCatalog] = useState(null)
   const [data, setData] = useState({ runs: [], running: {} })
@@ -546,9 +548,13 @@ export default function MLPage() {
             </>
           )}
 
-          <button type="button" className="nav-btn ml-start" onClick={start} disabled={running || !catalog}>
-            {running ? `Läuft… ${data.running?.step || ''}` : 'Test starten'}
-          </button>
+          {isAdmin ? (
+            <button type="button" className="nav-btn ml-start" onClick={start} disabled={running || !catalog}>
+              {running ? `Läuft… ${data.running?.step || ''}` : 'Test starten'}
+            </button>
+          ) : (
+            <p className="muted admin-only-note">Tests starten kann nur der Admin (der Server hat wenig Rechenleistung). Ergebnisse ansehen geht.</p>
+          )}
         </section>
 
         <section className="strat-card ml-explain">
@@ -633,9 +639,11 @@ export default function MLPage() {
                         <Verdict run={r} />
                       </td>
                       <td>
-                        <button type="button" className="ml-del" title="Test löschen" onClick={(e) => remove(r.id, e)}>
-                          ×
-                        </button>
+                        {isAdmin ? (
+                          <button type="button" className="ml-del" title="Test löschen" onClick={(e) => remove(r.id, e)}>
+                            ×
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   )

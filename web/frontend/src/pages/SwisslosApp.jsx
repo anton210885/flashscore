@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../auth'
 import {
   advice,
   fmtKickoff,
@@ -68,6 +69,7 @@ function PlaceForm({ bet, defaultStake, onSaved, onCancel }) {
 }
 
 function TipCard({ b, streak, defaultStake, editing, setEditing, reload }) {
+  const { isAdmin } = useAuth()
   const a = b.advice
   return (
     <div className={`sl-card ${a.key === 'bet' ? 'sl-card--bet' : ''}`}>
@@ -110,10 +112,12 @@ function TipCard({ b, streak, defaultStake, editing, setEditing, reload }) {
               Swisslos ↗
             </a>
           ) : null}
-          <button type="button" className="sl-btn sl-btn--primary" onClick={() => setEditing(b.id)}>
-            {b.placed ? 'Ändern' : 'Gesetzt'}
-          </button>
-          {b.placed ? (
+          {isAdmin ? (
+            <button type="button" className="sl-btn sl-btn--primary" onClick={() => setEditing(b.id)}>
+              {b.placed ? 'Ändern' : 'Gesetzt'}
+            </button>
+          ) : null}
+          {isAdmin && b.placed ? (
             <button
               type="button"
               className="sl-btn"

@@ -1,7 +1,13 @@
 const BASE = ''
 
+// Sitzung abgelaufen/abgemeldet → App zeigt wieder den Login
+function checkAuth(res) {
+  if (res.status === 401) window.dispatchEvent(new Event('fs-auth-expired'))
+}
+
 async function get(path, { signal } = {}) {
   const res = await fetch(`${BASE}${path}`, signal ? { signal } : undefined)
+  checkAuth(res)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || res.statusText || 'Request failed')
@@ -15,6 +21,7 @@ async function post(path, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}),
   })
+  checkAuth(res)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     const detail = err.detail
@@ -28,6 +35,7 @@ async function post(path, body) {
 
 async function del(path) {
   const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
+  checkAuth(res)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || res.statusText || `HTTP ${res.status}`)
@@ -37,6 +45,7 @@ async function del(path) {
 
 async function getBlob(path) {
   const res = await fetch(`${BASE}${path}`)
+  checkAuth(res)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || res.statusText || `HTTP ${res.status}`)
@@ -45,6 +54,16 @@ async function getBlob(path) {
 }
 
 export const api = {
+  me: () => get('/api/auth/me'),
+  login: (username, password) => post('/api/auth/login', { username, password }),
+  register: (invite, username, password) => post('/api/auth/register', { invite, username, password }),
+  logout: () => post('/api/auth/logout'),
+  changePassword: (oldPw, newPw) => post('/api/auth/password', { old: oldPw, new: newPw }),
+  adminUsers: () => get('/api/admin/users'),
+  adminSetDisabled: (id, disabled) => post(`/api/admin/users/${id}/disabled`, { disabled }),
+  adminInvites: () => get('/api/admin/invites'),
+  adminInviteCreate: (note, days = 7) => post('/api/admin/invites', { note, days }),
+  adminInviteRevoke: (id) => del(`/api/admin/invites/${id}`),
   health: () => get('/api/health'),
   stats: (top = 12) => get(`/api/stats?top=${top}`),
   dataQuality: () => get('/api/data-quality'),

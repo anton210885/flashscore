@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PRESETS_PATH = os.path.join(ROOT, "data", "strategy_presets.json")
 
-_lock = threading.Lock()
+_lock = threading.RLock()  # save_user_presets hält ihn um Laden+Speichern
 
 # Felder, die nur zählen, wenn ihr Schalter an ist (sonst ändert sich am Ergebnis nichts)
 _GROUPS = {
@@ -70,6 +70,48 @@ def load_presets() -> List[Dict[str, Any]]:
     with open(PRESETS_PATH, "r", encoding="utf-8") as f:
         data = json.load(f)
     return data if isinstance(data, list) else []
+
+
+def _mine(p: Dict[str, Any], user: Dict[str, Any]) -> bool:
+    """Strategien ohne Besitzer stammen aus der Zeit vor den Konten — sie gehören dem Admin."""
+    owner = p.get("owner")
+    if user.get("role") == "admin":
+        return owner is None or owner == user["id"]
+    return owner == user["id"]
+
+
+def visible_presets(user: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [p for p in load_presets() if _mine(p, user)]
+
+
+def save_user_presets(user: Dict[str, Any], presets: Any, max_count: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Der Browser schickt die komplette Liste DIESES Kontos — die Strategien anderer bleiben unberührt."""
+    if not isinstance(presets, list):
+        raise ValueError("presets muss eine Liste sein.")
+    with _lock:
+        return _save_user(user, presets, max_count)
+
+
+def _save_user(user: Dict[str, Any], presets: List[Any], max_count: Optional[int]) -> List[Dict[str, Any]]:
+    all_p = load_presets()
+    foreign = [p for p in all_p if not _mine(p, user)]
+    foreign_ids = {p.get("id") for p in foreign}
+    own_before = {p.get("id"): p for p in all_p if _mine(p, user)}
+    mine = []
+    for p in presets:
+        if not isinstance(p, dict):
+            continue
+        if p.get("id") in foreign_ids:
+            raise ValueError("Diese Strategie gehört einem anderen Konto.")
+        p = dict(p)
+        before = own_before.get(p.get("id"))
+        # Besitzer bestimmt der Server; alte Admin-Strategien behalten „ohne Besitzer“
+        p["owner"] = before.get("owner") if before is not None else user["id"]
+        mine.append(p)
+    if max_count is not None and len(mine) > max_count:
+        raise ValueError(f"Höchstens {max_count} Strategien pro Konto.")
+    saved = save_presets(foreign + mine)
+    return [p for p in saved if _mine(p, user)]
 
 
 def save_presets(presets: Any) -> List[Dict[str, Any]]:

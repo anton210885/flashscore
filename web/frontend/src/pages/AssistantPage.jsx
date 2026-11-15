@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../auth'
 import SwisslosBadge from '../components/SwisslosBadge'
 import StrategyHover, { fromForward, fromHistory } from '../components/StrategyHover'
 import { advice, fmtKickoff, num, pinnacleOdds, readSetting, writeSetting } from '../betAdvice'
@@ -16,6 +17,7 @@ function notify(title, body) {
 }
 
 export default function AssistantPage() {
+  const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -214,7 +216,7 @@ export default function AssistantPage() {
                       Swisslos ↗
                     </a>
                   ) : null}{' '}
-                  {editing?.id === b.id ? (
+                  {!isAdmin ? null : editing?.id === b.id ? (
                     <span>
                       <input
                         value={editing.odds}

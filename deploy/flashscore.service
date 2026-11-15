@@ -7,8 +7,8 @@ Wants=network-online.target
 User=ubuntu
 WorkingDirectory=/home/ubuntu/flashscore
 Environment=PYTHONUNBUFFERED=1
-# 0.0.0.0 ist nur sicher, solange Port 8000 in Oracle (Security List) NICHT geöffnet ist —
-# Zugriff läuft über Tailscale. Die App hat kein Login.
+# Port 8000 bleibt in Oracle (Security List) und iptables geschlossen — Zugriff über Tailscale
+# bzw. Tailscale Funnel (HTTPS). Seit den Konten verlangt die App ein Login (data/accounts.db).
 ExecStart=/home/ubuntu/flashscore/.venv/bin/python -m uvicorn web.backend.app:app --host 0.0.0.0 --port 8000 --ws none
 Restart=always
 RestartSec=10

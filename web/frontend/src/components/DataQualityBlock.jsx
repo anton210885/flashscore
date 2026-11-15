@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../auth'
 
 const LEVELS = {
   ok: { label: 'OK', cls: 'dq-ok' },
@@ -13,6 +14,7 @@ const pct = (c, t) => (t ? `${((100 * c) / t).toLocaleString('de-CH', { maximumF
 
 /** Datenqualität: automatische Prüfungen (täglich, oder per Knopf) mit Beispielen je Befund */
 export default function DataQualityBlock() {
+  const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState({})
@@ -66,9 +68,11 @@ export default function DataQualityBlock() {
               </span>
             ) : null,
           )}
-          <button type="button" className="nav-btn" onClick={run} disabled={data?.running}>
-            {data?.running ? 'Prüft…' : 'Jetzt prüfen'}
-          </button>
+          {isAdmin ? (
+            <button type="button" className="nav-btn" onClick={run} disabled={data?.running}>
+              {data?.running ? 'Prüft…' : 'Jetzt prüfen'}
+            </button>
+          ) : null}
         </div>
       </div>
 

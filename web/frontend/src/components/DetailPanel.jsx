@@ -10,6 +10,7 @@ import {
   Legend,
 } from 'recharts'
 import { api } from '../api'
+import { useAuth } from '../auth'
 
 function goalsBandClass(band) {
   if (band === 'u25') return 'band-u25'
@@ -20,6 +21,7 @@ function goalsBandClass(band) {
 }
 
 export default function DetailPanel({ selection, metric }) {
+  const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -161,9 +163,11 @@ export default function DetailPanel({ selection, metric }) {
                 ))}
               </select>
             </label>
-            <button type="button" className="nav-btn" disabled={syncing} onClick={handleSync}>
-              {syncing ? 'Lädt…' : 'Spiele nachladen'}
-            </button>
+            {isAdmin ? (
+              <button type="button" className="nav-btn" disabled={syncing} onClick={handleSync}>
+                {syncing ? 'Lädt…' : 'Spiele nachladen'}
+              </button>
+            ) : null}
             <span className="sub" style={{ margin: 0 }}>
               beendet · neueste zuerst
             </span>
@@ -211,9 +215,11 @@ export default function DetailPanel({ selection, metric }) {
           ) : (
             <p className="sub">
               Keine beendeten Spiele für Saison {year ?? data.games_year}.{' '}
-              <button type="button" className="linkish" onClick={handleSync}>
-                Nachladen
-              </button>
+              {isAdmin ? (
+                <button type="button" className="linkish" onClick={handleSync}>
+                  Nachladen
+                </button>
+              ) : null}
             </p>
           )}
         </>

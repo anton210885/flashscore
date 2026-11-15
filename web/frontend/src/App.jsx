@@ -12,11 +12,14 @@ import VerificationPage from './pages/VerificationPage'
 import AssistantPage from './pages/AssistantPage'
 import MLPage from './pages/MLPage'
 import SwisslosApp from './pages/SwisslosApp'
+import AdminPage from './pages/AdminPage'
+import { AccountMenu, useAuth } from './auth'
 import './App.css'
 
 export default function App() {
   const { pathname } = useLocation()
   const [health, setHealth] = useState(null)
+  const { isAdmin } = useAuth()
 
   useEffect(() => {
     api
@@ -43,7 +46,8 @@ export default function App() {
           <NavLink to="/ml">Machine Learning</NavLink>
           <NavLink to="/features">Features</NavLink>
           <NavLink to="/stats">DB Statistik</NavLink>
-          <NavLink to="/sstats">SStats Params</NavLink>
+          {isAdmin ? <NavLink to="/sstats">SStats Params</NavLink> : null}
+          {isAdmin ? <NavLink to="/admin">Konten</NavLink> : null}
         </nav>
         <div className={`status ${health ? 'ok' : ''}`}>
           {health === null ? 'API…' : health ? 'API online' : 'API offline – Backend starten'}
@@ -54,6 +58,7 @@ export default function App() {
             </span>
           ) : null}
         </div>
+        <AccountMenu />
       </header>
 
       <Routes>
@@ -68,7 +73,8 @@ export default function App() {
         <Route path="/features" element={<FeaturesPage />} />
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/european" element={<Navigate to="/ligen/european" replace />} />
-        <Route path="/sstats" element={<SstatsParamsPage />} />
+        <Route path="/sstats" element={isAdmin ? <SstatsParamsPage /> : <Navigate to="/" replace />} />
+        <Route path="/admin" element={isAdmin ? <AdminPage /> : <Navigate to="/" replace />} />
       </Routes>
     </div>
   )

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../auth'
 
 const num = (v, d = 1) =>
   v == null || Number.isNaN(v) ? '—' : Number(v).toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -10,6 +11,7 @@ const span = (s) => (s?.roi_lo != null ? `${signed(s.roi_lo)} … ${signed(s.roi
 
 /** Automatische Strategie-Suche: lernen bis Stichtag, prüfen danach — und Treffer als Strategie speichern */
 export default function StrategyBuilderBlock() {
+  const { isAdmin } = useAuth()
   const [catalog, setCatalog] = useState(null)
   const [data, setData] = useState({ runs: [], running: {} })
   const [error, setError] = useState('')
@@ -172,9 +174,13 @@ export default function StrategyBuilderBlock() {
               Nur beobachtete Ligen
             </label>
           </div>
-          <button type="button" className="nav-btn ml-start" onClick={start} disabled={running || !cfg.markets.length}>
-            {running ? `Sucht… ${data.running?.step || ''}` : 'Suche starten'}
-          </button>
+          {isAdmin ? (
+            <button type="button" className="nav-btn ml-start" onClick={start} disabled={running || !cfg.markets.length}>
+              {running ? `Sucht… ${data.running?.step || ''}` : 'Suche starten'}
+            </button>
+          ) : (
+            <p className="muted admin-only-note">Suchen starten kann nur der Admin (der Server hat wenig Rechenleistung). Ergebnisse ansehen geht.</p>
+          )}
         </section>
 
         <section className="strat-card ml-explain">
@@ -247,9 +253,11 @@ export default function StrategyBuilderBlock() {
                       {r.summary ? `${r.summary.top_test_positive} / ${r.summary.top_test_n}` : '—'}
                     </td>
                     <td>
-                      <button type="button" className="ml-del" title="Suche löschen" onClick={(e) => remove(r.id, e)}>
-                        ×
-                      </button>
+                      {isAdmin ? (
+                        <button type="button" className="ml-del" title="Suche löschen" onClick={(e) => remove(r.id, e)}>
+                          ×
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -328,9 +336,11 @@ export default function StrategyBuilderBlock() {
                     <td className="num">{r.test.hit != null ? `${num(r.test.hit, 0)} %` : '—'}</td>
                     <td className={`num ${cls(r.test.xroi)}`}>{signed(r.test.xroi, 2)}</td>
                     <td>
-                      <button type="button" className="nav-btn nav-btn--muted ml-save" onClick={() => save(i, r)}>
-                        Als Strategie speichern
-                      </button>
+                      {isAdmin ? (
+                        <button type="button" className="nav-btn nav-btn--muted ml-save" onClick={() => save(i, r)}>
+                          Als Strategie speichern
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

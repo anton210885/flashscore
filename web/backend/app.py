@@ -17,7 +17,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
-from fastapi import FastAPI, HTTPException, Query, Body
+from fastapi import FastAPI, HTTPException, Query, Body, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
@@ -30,6 +30,7 @@ from services import web_strategy_service as strategy_svc
 from services import strategy_presets_service as presets_svc
 from services import verification_service as verification_svc
 from services import ai_settings_service as ai_settings_svc
+from web.backend import auth
 from services.pipeline_autostart import (
     pipeline_status_brief,
     start_background_pipeline,
@@ -55,6 +56,10 @@ app = FastAPI(
     version="1.0.0",
     description="Backend für das React-Frontend. Tkinter-GUI bleibt parallel nutzbar.",
     lifespan=lifespan,
+    # Keine öffentliche API-Doku: sie würde alle Endpunkte auflisten
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
@@ -64,6 +69,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Login-Pflicht + Admin-Rechte für alle /api/-Pfade
+app.middleware("http")(auth.auth_middleware)
+app.include_router(auth.router)
 
 
 # Windows-Registry liefert für .js oft text/plain — Browser führen das Modul dann nicht aus
@@ -113,8 +121,10 @@ APP_VERSION = {
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
     db_path = os.path.join(ROOT, "data", "flashscore.db")
+    if not getattr(request.state, "user", None):
+        return {"ok": True}  # ohne Anmeldung nichts über Server und Daten verraten
     return {
         "ok": True,
         "db": "data/flashscore.db",
@@ -279,17 +289,24 @@ def builder_save_preset(run_id: str, body: Dict[str, Any] = Body(...)):
 
 
 @app.get("/api/ml/catalog")
-def ml_catalog():
+def ml_catalog(request: Request):
     from services import ml_service
 
-    return ml_service.catalog()
+    cat = ml_service.catalog()
+    mine = {p.get("id") for p in presets_svc.visible_presets(auth.current_user(request))}
+    cat["presets"] = [p for p in cat["presets"] if p.get("id") in mine]
+    return cat
 
 
 @app.get("/api/ml/runs")
-def ml_runs():
+def ml_runs(request: Request):
     from services import ml_service
 
-    return ml_service.runs()
+    out = ml_service.runs()
+    if not auth.is_admin(auth.current_user(request)):
+        # Strategie-Filter-Läufe betreffen die Strategien des Admins
+        out["runs"] = [r for r in out["runs"] if (r.get("config") or {}).get("mode") != "strategy"]
+    return out
 
 
 @app.post("/api/ml/run")
@@ -303,10 +320,12 @@ def ml_run(cfg: Dict[str, Any] = Body(...)):
 
 
 @app.get("/api/ml/runs/{run_id}")
-def ml_run_detail(run_id: str):
+def ml_run_detail(run_id: str, request: Request):
     from services import ml_service
 
     run = ml_service.get_run(run_id)
+    if run and not auth.is_admin(auth.current_user(request)) and (run.get("config") or {}).get("mode") == "strategy":
+        run = None
     if not run:
         raise HTTPException(status_code=404, detail="Lauf nicht gefunden")
     return run
@@ -399,21 +418,31 @@ def strategy_optimize_params(
 
 
 @app.get("/api/strategy/presets")
-def strategy_presets():
-    """Gespeicherte Strategie-Filter (data/strategy_presets.json)."""
-    return {"presets": presets_svc.load_presets()}
+def strategy_presets(request: Request):
+    """Gespeicherte Strategie-Filter des angemeldeten Kontos."""
+    return {"presets": presets_svc.visible_presets(auth.current_user(request))}
 
 
 @app.get("/api/verification")
-def verification(strategy_id: Optional[str] = Query(None)):
-    """Verifikation: festgehaltene Strategie-Treffer + Zusammenfassung pro Strategie."""
+def verification(request: Request, strategy_id: Optional[str] = Query(None)):
+    """Verifikation: festgehaltene Strategie-Treffer + Zusammenfassung pro Strategie (nur eigene)."""
+    user = auth.current_user(request)
     conn = db_connect(os.path.join(ROOT, "data", "flashscore.db"))
     try:
-        return verification_svc.report(
-            conn, strategy_id=strategy_id, presets=presets_svc.load_presets()
-        )
+        rep = verification_svc.report(conn, strategy_id=strategy_id, presets=presets_svc.load_presets())
     finally:
         conn.close()
+    mine = {p.get("id") for p in presets_svc.visible_presets(user)}
+    if not auth.is_admin(user):
+        # fremde Strategien und die echten Swisslos-Einsätze des Admins nicht zeigen
+        rep["bets"] = [dict(b, placed=None, profit_real=None) for b in rep["bets"] if b.get("strategy_id") in mine]
+    else:
+        # Admin: eigene + Strategien gelöschter/alter Einträge (wie bisher), aber nicht die der Bekannten
+        others = {p.get("id") for p in presets_svc.load_presets()} - mine
+        rep["bets"] = [b for b in rep["bets"] if b.get("strategy_id") not in others]
+    keep = {b.get("strategy_id") for b in rep["bets"]} | mine
+    rep["summary"] = [s for s in rep["summary"] if s.get("strategy_id") in keep]
+    return rep
 
 
 @app.post("/api/verification/placed")
@@ -461,7 +490,7 @@ def strategy_presets_upcoming(body: Dict[str, Any] = Body(...)):
 
 
 @app.post("/api/strategy/presets")
-def strategy_presets_save(body: Dict[str, Any] = Body(...)):
+def strategy_presets_save(request: Request, body: Dict[str, Any] = Body(...)):
     """Komplette Preset-Liste speichern (ersetzt den bisherigen Stand).
 
     Neue oder geänderte Strategien werden sofort im Hintergrund für die Verifikation
@@ -476,8 +505,11 @@ def strategy_presets_save(body: Dict[str, Any] = Body(...)):
         verification_svc.assign_versions(conn, old)
     finally:
         conn.close()
+    user = auth.current_user(request)
     try:
-        saved = presets_svc.save_presets(body.get("presets"))
+        saved = presets_svc.save_user_presets(
+            user, body.get("presets"), None if auth.is_admin(user) else auth.acc.MAX_STRATEGIES_USER
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     changed = [p for p in saved if p.get("id") not in before or before[p["id"]] != p.get("filters")]

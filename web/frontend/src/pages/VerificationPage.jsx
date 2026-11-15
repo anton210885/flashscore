@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { useAuth } from '../auth'
 import ProfitChart from '../components/ProfitChart'
 import SwisslosBadge from '../components/SwisslosBadge'
 import StrategyHover, { fromForward, fromHistory } from '../components/StrategyHover'
@@ -125,6 +126,7 @@ function VersionBadge({ s }) {
 }
 
 export default function VerificationPage() {
+  const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -323,9 +325,11 @@ export default function VerificationPage() {
           <button type="button" className="nav-btn" onClick={load} disabled={loading || scanning}>
             {loading ? 'Lädt…' : 'Aktualisieren'}
           </button>
-          <button type="button" className="nav-btn" onClick={scan} disabled={scanning}>
-            {scanning ? 'Prüfe…' : 'Jetzt prüfen'}
-          </button>
+          {isAdmin ? (
+            <button type="button" className="nav-btn" onClick={scan} disabled={scanning}>
+              {scanning ? 'Prüfe…' : 'Jetzt prüfen'}
+            </button>
+          ) : null}
         </div>
       </div>
 
