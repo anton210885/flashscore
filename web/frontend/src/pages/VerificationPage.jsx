@@ -24,9 +24,13 @@ const fmtDate = (d) => String(d || '').slice(0, 16).replace('T', ' ')
 
 const MARKETS = ['Home', 'Draw', 'Away', 'Over 2.5', 'Under 2.5', 'Over 3.5', 'Under 3.5', 'Over 4.5', 'Under 4.5']
 
+/** Gewertet = abgerechnet und nicht storniert (verschoben/abgesagt zählt nicht in Quote/ROI) */
+const isCounted = (b) => b.settled_at != null && b.void_reason == null
+
 /** Kennzahlen einer Wetten-Liste; Serie = aktuelle Serie nach Datum (Verlust = Profit <= 0). */
 function aggregate(rows) {
-  const done = rows.filter((b) => b.settled_at != null)
+  const done = rows.filter(isCounted)
+  const voided = rows.filter((b) => b.void_reason != null).length
   const won = done.filter((b) => b.won === 1).length
   const profit = done.reduce((sum, b) => sum + (Number(b.profit) || 0), 0)
   let losing = 0
@@ -48,7 +52,8 @@ function aggregate(rows) {
   if (winning) winningRuns.push(winning)
   return {
     bets: rows.length,
-    open: rows.length - done.length,
+    open: rows.length - done.length - voided,
+    void: voided,
     won,
     lost: done.length - won,
     win_rate: done.length ? (won / done.length) * 100 : null,
@@ -79,6 +84,11 @@ const medianCell = (m, n) => (m == null ? '—' : `${num(m, 1)} (${n})`)
 function liveText(b) {
   const l = b.live
   if (!l || l.phase === 'scheduled') return 'offen'
+  if (l.phase === 'postponed') return 'verschoben · wartet auf neuen Termin'
+  if (l.phase === 'stale') {
+    const s = l.home != null ? ` (zuletzt ${l.minute != null ? `${l.minute}' ` : ''}${l.home}:${l.away})` : ''
+    return `kein Endstand von der Datenquelle${s}`
+  }
   const score = l.home != null ? ` · ${l.home}:${l.away}` : ''
   if (l.phase === 'finished') return `beendet${score} · wird abgerechnet`
   return `live ${l.minute != null ? `${l.minute}'` : l.label || ''}${score}`
@@ -86,7 +96,7 @@ function liveText(b) {
 
 function liveTone(b) {
   const l = b.live
-  if (!l || l.winning == null || l.phase === 'scheduled') return 'muted'
+  if (!l || l.winning == null || l.phase === 'scheduled' || l.phase === 'stale') return 'muted'
   return l.winning ? 'pos' : 'neg'
 }
 
@@ -104,7 +114,7 @@ const SORTS = {
 }
 
 /** Status „alle“: Tabelle in Live / bevorstehend / beendet gliedern */
-const isLive = (b) => b.status === 'offen' && b.live && b.live.phase !== 'scheduled'
+const isLive = (b) => b.status === 'offen' && b.live && ['live', 'finished'].includes(b.live.phase)
 const GROUPS = [
   { key: 'live', label: 'Live', test: isLive, sort: SORTS.date_asc },
   { key: 'upcoming', label: 'Bevorstehend', test: (b) => b.status === 'offen' && !isLive(b), sort: SORTS.date_asc },
@@ -276,14 +286,14 @@ export default function VerificationPage() {
   // Echt gesetzt (Wett-Assistent): tatsächliche Quote und Einsatz
   const real = useMemo(() => {
     const placed = marketBets.filter((b) => b.placed)
-    const done = placed.filter((b) => b.profit_real != null)
+    const done = placed.filter((b) => b.profit_real != null && b.void_reason == null)
     const stake = done.reduce((acc, b) => acc + (Number(b.placed.stake) || 0), 0)
     const profit = done.reduce((acc, b) => acc + (Number(b.profit_real) || 0), 0)
     return { n: placed.length, settled: done.length, open: placed.length - done.length, stake, profit, roi: stake ? (profit / stake) * 100 : null }
   }, [marketBets])
   const bets = useMemo(() => {
     const rows = marketBets.filter(
-      (b) => (!strategy || b.strategy_id === strategy) && (!status || b.status === status || (status === 'abgerechnet' && b.settled_at != null)),
+      (b) => (!strategy || b.strategy_id === strategy) && (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))),
     )
     return [...rows].sort(SORTS[sortBy])
   }, [marketBets, strategy, status, sortBy])
@@ -528,6 +538,7 @@ export default function VerificationPage() {
             <option value="abgerechnet">abgerechnet (gewonnen + verloren)</option>
             <option value="gewonnen">gewonnen</option>
             <option value="verloren">verloren</option>
+            <option value="storniert">storniert (verschoben/abgesagt)</option>
           </select>
         </label>
         <label>
@@ -632,9 +643,15 @@ export default function VerificationPage() {
                 </td>
                 <td
                   className={b.status === 'gewonnen' ? 'pos' : b.status === 'verloren' ? 'neg' : liveTone(b)}
-                  title={b.settled_at ? `Abgerechnet: ${fmtDate(b.settled_at)}` : undefined}
+                  title={
+                    b.void_reason
+                      ? `Storniert am ${fmtDate(b.settled_at)}: ${b.void_reason} — zählt nicht in Trefferquote und ROI`
+                      : b.settled_at
+                        ? `Abgerechnet: ${fmtDate(b.settled_at)}`
+                        : undefined
+                  }
                 >
-                  {b.status === 'offen' ? liveText(b) : b.status}
+                  {b.status === 'offen' ? liveText(b) : b.status === 'storniert' ? `storniert · ${b.void_reason}` : b.status}
                   {b.status === 'offen' && !b.still_matches ? (
                     <span
                       className="muted"

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from services import strategy_presets_service as presets_svc
@@ -68,8 +68,12 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(verification_strategy_stats)")}
     if "history_json" not in cols:
         conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN history_json TEXT")
-    if "strategy_version" not in {r[1] for r in conn.execute("PRAGMA table_info(verification_bets)")}:
+    bet_cols = {r[1] for r in conn.execute("PRAGMA table_info(verification_bets)")}
+    if "strategy_version" not in bet_cols:
         conn.execute("ALTER TABLE verification_bets ADD COLUMN strategy_version INTEGER")
+    # Storniert (verschoben ohne neuen Termin, kein Endergebnis): settled_at gesetzt, won NULL, profit 0
+    if "void_reason" not in bet_cols:
+        conn.execute("ALTER TABLE verification_bets ADD COLUMN void_reason TEXT")
     conn.commit()
 
 
@@ -85,6 +89,81 @@ def _not_started(date: Any) -> bool:
     if ko.tzinfo is None:
         return ko >= datetime.now()
     return ko >= datetime.now(timezone.utc)
+
+
+def _ts(value: Any) -> Optional[datetime]:
+    """ISO-Zeit -> zeitzonenbewusst (ohne Zone = Serverzeit)."""
+    if not value:
+        return None
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.astimezone()
+
+
+# Ohne Endergebnis so lange nach Anstoss -> Wette storniert (Gewinn 0, zaehlt nicht in Quote/ROI)
+VOID_AFTER_DAYS = 14
+# Laeuft laut Datenquelle noch, Anstoss aber laenger her -> Stand ist veraltet
+STALE_LIVE_HOURS = 4
+
+
+def _void_reason(status_name: Any) -> str:
+    sn = str(status_name or "").lower()
+    if "postpon" in sn:
+        return "verschoben, kein neuer Termin"
+    if "cancel" in sn:
+        return "abgesagt"
+    if "abandon" in sn or "suspend" in sn or "interrupt" in sn:
+        return "abgebrochen"
+    return "kein Endergebnis von der Datenquelle"
+
+
+def refresh_open(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Offene Wetten an verschobene/abgesagte Spiele anpassen.
+
+    - Neuer Termin in upcoming_games -> Datum der Wette uebernehmen (bleibt offen).
+    - Laenger als VOID_AFTER_DAYS ohne Endergebnis -> storniert (mit Grund).
+    - Storniert, aber spaeter doch Endergebnis oder neuer Termin in der Zukunft -> wieder offen.
+    """
+    stats = {"rescheduled": 0, "voided": 0, "reopened": 0}
+    now = datetime.now(timezone.utc)
+    rows = conn.execute(
+        """
+        SELECT v.id, v.date, v.void_reason, u.date, u.status_name,
+               EXISTS (SELECT 1 FROM games g WHERE g.id = v.game_id
+                       AND g.home_ft_result IS NOT NULL AND g.away_ft_result IS NOT NULL)
+        FROM verification_bets v
+        LEFT JOIN upcoming_games u ON u.id = v.game_id
+        WHERE v.settled_at IS NULL OR v.void_reason IS NOT NULL
+        """
+    ).fetchall()
+    for vid, bet_date, void_reason, up_date, status_name, has_result in rows:
+        bet_ko, up_ko = _ts(bet_date), _ts(up_date)
+        future = up_ko is not None and up_ko > now
+        if void_reason is not None:
+            if has_result or future:
+                conn.execute(
+                    """UPDATE verification_bets SET settled_at = NULL, won = NULL, profit = NULL,
+                       void_reason = NULL, date = COALESCE(?, date) WHERE id = ?""",
+                    (up_date if future else None, vid),
+                )
+                stats["reopened"] += 1
+            continue
+        if up_ko is not None and bet_ko is not None and up_ko != bet_ko:
+            conn.execute("UPDATE verification_bets SET date = ? WHERE id = ?", (up_date, vid))
+            bet_ko = up_ko
+            stats["rescheduled"] += 1
+        if has_result or bet_ko is None or now - bet_ko < timedelta(days=VOID_AFTER_DAYS):
+            continue
+        conn.execute(
+            """UPDATE verification_bets SET won = NULL, profit = 0, settled_at = ?, void_reason = ?
+               WHERE id = ?""",
+            (_now(), _void_reason(status_name), vid),
+        )
+        stats["voided"] += 1
+    conn.commit()
+    return stats
 
 
 def assign_versions(conn: sqlite3.Connection, presets: List[Dict[str, Any]]) -> None:
@@ -213,8 +292,9 @@ def record_upcoming(conn: sqlite3.Connection, presets: List[Dict[str, Any]]) -> 
 
 
 def settle(conn: sqlite3.Connection) -> Dict[str, int]:
-    """Offene Einträge mit Endergebnis aus `games` abrechnen."""
+    """Offene Einträge mit Endergebnis aus `games` abrechnen (vorher Verschiebungen nachziehen)."""
     ensure_schema(conn)
+    changes = refresh_open(conn)
     rows = conn.execute(
         """
         SELECT v.id, v.market, v.odds_type, v.odds_first, v.odds_opening, v.odds_closing,
@@ -242,7 +322,7 @@ def settle(conn: sqlite3.Connection) -> Dict[str, int]:
         )
         settled += 1
     conn.commit()
-    return {"settled": settled, "open_with_result": len(rows)}
+    return {"settled": settled, "open_with_result": len(rows), **changes}
 
 
 def _live_info(conn: sqlite3.Connection, bet: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -273,6 +353,8 @@ def _live_info(conn: sqlite3.Connection, bet: Dict[str, Any]) -> Optional[Dict[s
             code = int(status) if status is not None else None
         except (TypeError, ValueError):
             code = None
+        if "postpon" in str(status_name or "").lower():
+            return {"phase": "postponed", "label": "verschoben"}
         # Statuscode allein ist unzuverlässig (Code 2 kommt auch als „Not Started“)
         if _not_started(bet.get("date")) or "not started" in str(status_name or "").lower():
             return {"phase": "scheduled", "label": status_name or None}
@@ -283,6 +365,10 @@ def _live_info(conn: sqlite3.Connection, bet: Dict[str, Any]) -> Optional[Dict[s
         else:
             return {"phase": "scheduled", "label": status_name or None}
         minute, label = elapsed, status_name
+        ko = _ts(bet.get("date"))
+        if phase == "live" and ko is not None and datetime.now(timezone.utc) - ko > timedelta(hours=STALE_LIVE_HOURS):
+            # Datenquelle liefert seit Stunden denselben Live-Stand -> kein verlässlicher Endstand
+            return {"phase": "stale", "label": "kein Endstand", "minute": elapsed, "home": h, "away": a}
         if h is None or a is None:
             return {"phase": phase, "label": label, "minute": minute}
     odds = bet.get("odds_used") or 2.0
@@ -341,14 +427,19 @@ def report(
         # Letzte Swisslos-Quote vor Anpfiff (Prototyp) und Profit, wenn dort gewettet
         col = swisslos_odds_service.MARKET_COL.get(b["market"])
         b["odds_swisslos"] = (sl_odds.get(int(b["game_id"])) or {}).get(col) if col else None
+        void = b.get("void_reason") is not None
         b["profit_swisslos"] = (
-            None if b["settled_at"] is None or not b["odds_swisslos"]
+            None if b["settled_at"] is None or void or not b["odds_swisslos"]
             else (b["odds_swisslos"] - 1.0 if b["won"] == 1 else -1.0)
         )
         b["odds_used"] = (
             (b["odds_opening"] if b["odds_type"] == "opening" else b["odds_closing"]) or b["odds_first"]
         )
-        b["status"] = "offen" if b["settled_at"] is None else ("gewonnen" if b["won"] == 1 else "verloren")
+        b["status"] = (
+            "offen" if b["settled_at"] is None
+            else "storniert" if void
+            else ("gewonnen" if b["won"] == 1 else "verloren")
+        )
         b["live"] = _live_info(conn, b) if b["settled_at"] is None else None
         page = (sl_odds.get(int(b["game_id"])) or {}).get("sporttip_page")
         b["sporttip_url"] = f"{SPORTTIP_URL}/{page}" if page else None
@@ -357,6 +448,7 @@ def report(
         b["placed"] = pb
         b["profit_real"] = (
             None if not pb or b["settled_at"] is None
+            else 0.0 if void  # storniert: Einsatz zurück
             else (pb["stake"] * (pb["odds"] - 1.0) if b["won"] == 1 else -pb["stake"])
         )
     backtest = {
@@ -373,7 +465,8 @@ def report(
             names[sid] = p.get("name")
     summary = []
     for sid, items in by_strategy.items():
-        done = [b for b in items if b["settled_at"] is not None]
+        voided = sum(1 for b in items if b["settled_at"] is not None and b.get("void_reason") is not None)
+        done = [b for b in items if b["settled_at"] is not None and b.get("void_reason") is None]
         wins = sum(1 for b in done if b["won"] == 1)
         profit = sum(float(b["profit"] or 0) for b in done)
         bt = backtest.get(sid) or {}
@@ -391,7 +484,8 @@ def report(
                 "history": preset.get("history") or [],
                 "outdated_bets": sum(1 for b in items if b["outdated"]),
                 "bets": len(items),
-                "open": len(items) - len(done),
+                "open": len(items) - len(done) - voided,
+                "void": voided,
                 "settled": len(done),
                 "won": wins,
                 "lost": len(done) - wins,

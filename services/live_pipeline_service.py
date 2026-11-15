@@ -531,6 +531,32 @@ class LivePipelineService:
             self.log(f"{tag}: Fehler {gid}: {msg[:80]}")
         return False
 
+    @staticmethod
+    def _reset_rescheduled_attempts(conn: Any) -> int:
+        """Ergebnis-Versuche löschen, wenn der Anstoß laut upcoming_games nach dem letzten Versuch liegt."""
+        rows = conn.execute(
+            """
+            SELECT fa.game_id, fa.last_try, u.date FROM fetch_attempts fa
+            JOIN upcoming_games u ON u.id = fa.game_id
+            WHERE fa.job = 'result'
+            """
+        ).fetchall()
+        reset = 0
+        for gid, last_try, ko in rows:
+            try:
+                k = datetime.fromisoformat(str(ko).replace("Z", "+00:00"))
+                t = datetime.fromisoformat(str(last_try))
+            except (TypeError, ValueError):
+                continue
+            k = k if k.tzinfo else k.astimezone()
+            t = t if t.tzinfo else t.astimezone()
+            if k > t:
+                conn.execute("DELETE FROM fetch_attempts WHERE game_id = ? AND job = 'result'", (gid,))
+                reset += 1
+        if reset:
+            conn.commit()
+        return reset
+
     def job_results(self) -> Dict[str, Any]:
         """Endergebnis für alle Spiele mit vergangenem Anstoß — auch wenn sie nicht
         mehr in der Today-Liste stehen. Danach fehlendes Match-xG nachladen und
@@ -555,6 +581,12 @@ class LivePipelineService:
             stats["cleaned"] = max(0, cur.rowcount)
         except Exception as e:
             self.log(f"results: Aufräumen fehlgeschlagen: {e}")
+
+        # Neu angesetzte Spiele: Versuche galten dem alten Termin → Sperre aufheben
+        try:
+            stats["rescheduled_reset"] = self._reset_rescheduled_attempts(conn)
+        except Exception as e:
+            self.log(f"results: Termin-Abgleich fehlgeschlagen: {e}")
 
         # 1) Anstoß lange genug vorbei → Spiel holen, neueste zuerst
         kickoff_before = (

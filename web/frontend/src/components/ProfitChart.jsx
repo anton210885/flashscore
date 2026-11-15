@@ -155,7 +155,7 @@ export default function ProfitChart({ bets, strategies }) {
   const { points, stats } = useMemo(() => {
     const inSel = (b) => !selected.length || b.strategy_id in activeSlots
     const settled = bets
-      .filter((b) => b.settled_at != null && inSel(b))
+      .filter((b) => b.settled_at != null && b.void_reason == null && inSel(b))
       .map((b) => ({ ...b, day: String(b.date || '').slice(0, 10) }))
       .filter((b) => b.day && (!bounds.from || b.day >= bounds.from) && (!bounds.to || b.day <= bounds.to))
 

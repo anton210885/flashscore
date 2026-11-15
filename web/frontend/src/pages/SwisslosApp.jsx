@@ -237,7 +237,7 @@ export default function SwisslosApp() {
     [data],
   )
   const realStats = useMemo(() => {
-    const done = placed.filter((b) => b.profit_real != null)
+    const done = placed.filter((b) => b.profit_real != null && b.void_reason == null)
     const stake = done.reduce((s, b) => s + (Number(b.placed.stake) || 0), 0)
     return { ...stats(placed, 'profit_real'), stake, roi: stake ? (stats(placed, 'profit_real').profit / stake) * 100 : null }
   }, [placed])

@@ -51,7 +51,7 @@ export const notStarted = (b) => b.settled_at == null && (!b.live || b.live.phas
 
 /** Kennzahlen einer Wetten-Liste mit gegebenem Profit-Feld; Serie nach Datum (Verlust = Profit <= 0). */
 export function stats(rows, profitKey = 'profit') {
-  const done = rows.filter((b) => b[profitKey] != null)
+  const done = rows.filter((b) => b[profitKey] != null && b.void_reason == null)
   const won = done.filter((b) => Number(b[profitKey]) > 0).length
   const profit = done.reduce((s, b) => s + (Number(b[profitKey]) || 0), 0)
   let lose = 0
