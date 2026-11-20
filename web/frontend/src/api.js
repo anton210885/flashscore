@@ -164,4 +164,7 @@ export const api = {
   settingsAiSave: (body) => post('/api/settings/ai', body),
   settingsAiClear: () => del('/api/settings/ai/key'),
   settingsAiEnvExport: () => getBlob('/api/settings/ai/env-export'),
+  settingsTelegram: () => get('/api/settings/telegram'),
+  settingsTelegramSave: (token) => post('/api/settings/telegram', { token }),
+  settingsTelegramClear: () => del('/api/settings/telegram'),
 }

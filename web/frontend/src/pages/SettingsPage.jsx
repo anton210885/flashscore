@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import TelegramSettings from '../components/TelegramSettings'
 
 export default function SettingsPage() {
   const [status, setStatus] = useState(null)
@@ -77,7 +78,7 @@ export default function SettingsPage() {
       <div className="toolbar" style={{ justifyContent: 'space-between' }}>
         <div>
           <h1 className="page-title">Einstellungen</h1>
-          <p className="page-sub">API-Keys lokal speichern — nur den Key einfügen</p>
+          <p className="page-sub">API-Keys und Bot-Token auf dem Server hinterlegen</p>
         </div>
         <button type="button" className="nav-btn nav-btn--muted" onClick={load}>
           Aktualisieren
@@ -155,6 +156,8 @@ export default function SettingsPage() {
           </li>
         </ol>
       </section>
+
+      <TelegramSettings />
     </div>
   )
 }

@@ -48,6 +48,7 @@ export default function App() {
           <NavLink to="/stats">DB Statistik</NavLink>
           {isAdmin ? <NavLink to="/sstats">SStats Params</NavLink> : null}
           {isAdmin ? <NavLink to="/admin">Konten</NavLink> : null}
+          {isAdmin ? <NavLink to="/settings">Einstellungen</NavLink> : null}
         </nav>
         <div className={`status ${health ? 'ok' : ''}`}>
           {health === null ? 'API…' : health ? 'API online' : 'API offline – Backend starten'}
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="/european" element={<Navigate to="/ligen/european" replace />} />
         <Route path="/sstats" element={isAdmin ? <SstatsParamsPage /> : <Navigate to="/" replace />} />
         <Route path="/admin" element={isAdmin ? <AdminPage /> : <Navigate to="/" replace />} />
+        <Route path="/settings" element={isAdmin ? <SettingsPage /> : <Navigate to="/" replace />} />
       </Routes>
     </div>
   )

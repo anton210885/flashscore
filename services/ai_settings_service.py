@@ -146,3 +146,52 @@ def env_export_template(*, include_placeholder_key: bool = True) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+# ── Telegram-Bot ───────────────────────────────────────────────────────
+
+_TG_TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
+
+
+def get_telegram_token() -> Optional[str]:
+    return _strip_quotes(os.environ.get("TELEGRAM_BOT_TOKEN") or "") or None
+
+
+def telegram_status() -> Dict[str, Any]:
+    from services import telegram_service as tg
+
+    tok = get_telegram_token()
+    bot, error = None, None
+    if tok:
+        try:
+            bot = tg.bot_username()
+        except tg.TelegramError as e:
+            error = str(e)
+    return {"configured": bool(tok), "token_masked": mask_key(tok), "bot": bot, "error": error}
+
+
+def save_telegram_token(token: str) -> Dict[str, Any]:
+    """Token prüfen (getMe), dann in .env + laufenden Prozess schreiben — ohne Neustart aktiv."""
+    from services import telegram_service as tg
+
+    tok = _strip_quotes(str(token or ""))
+    if not _TG_TOKEN_RE.match(tok):
+        raise ValueError("Token sieht ungültig aus (Format von @BotFather: 123456789:ABC…).")
+    old = os.environ.get("TELEGRAM_BOT_TOKEN")
+    os.environ["TELEGRAM_BOT_TOKEN"] = tok
+    try:
+        tg.bot_username()
+    except tg.TelegramError as e:
+        if old is None:
+            os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+        else:
+            os.environ["TELEGRAM_BOT_TOKEN"] = old
+        raise ValueError(f"Telegram lehnt den Token ab: {e}") from None
+    _write_env_file(_upsert_env_var(_read_env_file(), "TELEGRAM_BOT_TOKEN", tok))
+    return telegram_status()
+
+
+def clear_telegram_token() -> Dict[str, Any]:
+    _write_env_file(_remove_env_var(_read_env_file(), "TELEGRAM_BOT_TOKEN"))
+    os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+    return telegram_status()

@@ -741,6 +741,26 @@ def settings_ai_env_export():
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@app.get("/api/settings/telegram")
+def settings_telegram_get():
+    """Status Telegram-Bot (Token nur maskiert)."""
+    return ai_settings_svc.telegram_status()
+
+
+@app.post("/api/settings/telegram")
+def settings_telegram_save(body: Dict[str, Any] = Body(default_factory=dict)):
+    """TELEGRAM_BOT_TOKEN prüfen und in .env speichern — wirkt sofort, ohne Neustart."""
+    try:
+        return ai_settings_svc.save_telegram_token(body.get("token") or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/api/settings/telegram")
+def settings_telegram_clear():
+    return ai_settings_svc.clear_telegram_token()
+
+
 # ── Gebaute UI (muss nach allen API-Routen stehen) ────────────────────────
 
 

@@ -67,7 +67,7 @@ export function TelegramBox({ notify }) {
   if (!state.configured) {
     return (
       <p className="muted notify-box">
-        Telegram-Meldungen: noch kein Bot auf dem Server eingerichtet.
+        Telegram-Meldungen: noch kein Bot eingerichtet (Admin: Token unter <strong>Einstellungen</strong> einfügen).
       </p>
     )
   }
