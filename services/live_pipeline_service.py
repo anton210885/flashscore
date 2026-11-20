@@ -86,6 +86,9 @@ BACKOFF_MINUTES: Dict[str, List[int]] = {
     "odds_close": [30, 60, 120, 240],
     "odds_open": [30, 60, 120, 240],
 }
+# Schnell-Scan der Sporttip-Seiten wartender 🔔-Treffer (Telegram), zwischen den stündlichen Voll-Läufen
+SWISSLOS_QUICK_INTERVAL = 15 * 60
+
 # Danach wird ein Spiel für diesen Job nicht mehr abgefragt (None = nur Zeitfenster begrenzt)
 MAX_TRIES: Dict[str, Optional[int]] = {
     "result": 12,
@@ -1188,19 +1191,42 @@ class LivePipelineService:
         self._swisslos_thread.start()
         return True
 
-    def job_swisslos(self) -> Dict[str, Any]:
+    def start_swisslos_quick(self) -> bool:
+        """Schnell-Scan: nur die Sporttip-Seiten der 🔔-Treffer, die noch auf eine Quote warten."""
+        if self._swisslos_thread is not None and self._swisslos_thread.is_alive():
+            return False
+        from services import notify_service
+
+        conn = self.db.get_connection()
+        try:
+            pages = notify_service.waiting_pages(conn)
+        except Exception as e:
+            self.log(f"swisslos-schnell: Fehler: {e}")
+            return False
+        if not pages:
+            return False
+        self._swisslos_thread = threading.Thread(
+            target=self.job_swisslos, kwargs={"only_pages": pages}, name="swisslos-quick", daemon=True
+        )
+        self._swisslos_thread.start()
+        return True
+
+    def job_swisslos(self, only_pages: Optional[List[str]] = None) -> Dict[str, Any]:
         from database import connect
         from services import swisslos_odds_service
 
         conn = connect(os.path.join(ROOT, "data", "flashscore.db"))
         try:
-            stats = swisslos_odds_service.run(conn, log=self.log)
+            stats = swisslos_odds_service.run(conn, log=self.log, only_pages=only_pages)
+            tag = "swisslos" if only_pages is None else f"swisslos-schnell[{','.join(only_pages)}]"
             self.log(
-                f"swisslos: spiele={stats['events']} zugeordnet={stats['matched']} "
+                f"{tag}: spiele={stats['events']} zugeordnet={stats['matched']} "
                 f"gespeichert={stats['written']} nicht_zugeordnet={stats['unmatched']} "
                 f"dauer={stats['seconds']}s"
             )
-            self._jobs["swisslos"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
+            self._jobs["swisslos" if only_pages is None else "swisslos_quick"] = {
+                "last_run": _now_iso(), "ok": True, "stats": stats,
+            }
             self._notify(conn)
         except Exception as e:
             stats = {"error": str(e)}
@@ -1230,6 +1256,7 @@ class LivePipelineService:
         # Verifikation ist teuer (Analyse aller Strategien) — erst nach den anderen Jobs
         next_verify = time.time() + 120
         next_swisslos = time.time() + 60
+        next_swisslos_quick = time.time() + SWISSLOS_QUICK_INTERVAL
         self._write_status()
 
         try:
@@ -1261,8 +1288,12 @@ class LivePipelineService:
                         next_verify = time.time() + self.verify_interval
                         self._write_status()
                     if self.swisslos_interval and now >= next_swisslos:
-                        self.start_swisslos()
-                        next_swisslos = time.time() + self.swisslos_interval
+                        if self.start_swisslos():
+                            next_swisslos = time.time() + self.swisslos_interval
+                            next_swisslos_quick = time.time() + SWISSLOS_QUICK_INTERVAL
+                    elif self.swisslos_interval and now >= next_swisslos_quick:
+                        self.start_swisslos_quick()
+                        next_swisslos_quick = time.time() + SWISSLOS_QUICK_INTERVAL
                 except Exception as e:
                     self.log(f"Loop-Fehler: {e}")
                     self._write_status({"last_error": str(e)})

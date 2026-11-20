@@ -11,7 +11,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional
 from zoneinfo import ZoneInfo
 
@@ -216,6 +216,44 @@ def due(conn: sqlite3.Connection, active_users: Optional[Iterable[int]] = None) 
         if ko > now:
             out.append(r)
     return out
+
+
+def waiting_pages(conn: sqlite3.Connection, horizon_hours: int = 30) -> List[str]:
+    """Sporttip-Seiten der 🔔-Treffer, die noch auf eine Swisslos-Quote warten (Anstoß in den nächsten Stunden)."""
+    if not tg.configured():
+        return []
+    from services import swisslos_service
+
+    ensure_schema(conn)
+    sl_odds.ensure_schema(conn)
+    cases = " ".join(f"WHEN '{m}' THEN s.{col}" for m, col in sl_odds.MARKET_COL.items())
+    rows = conn.execute(
+        f"""
+        SELECT DISTINCT v.date, u.country_name, u.league_id
+        FROM notify_subscriptions ns
+        JOIN notify_telegram t ON t.user_id = ns.user_id
+        JOIN verification_bets v ON v.strategy_id = ns.strategy_id AND v.settled_at IS NULL
+        JOIN upcoming_games u ON u.id = v.game_id
+        LEFT JOIN swisslos_odds s ON s.game_id = v.game_id
+        WHERE s.game_id IS NULL OR (CASE v.market {cases} END) IS NULL
+        """
+    ).fetchall()
+    now = datetime.now(timezone.utc)
+    pages = set()
+    for date, country, league_id in rows:
+        if not swisslos_service.is_swisslos(league_id):
+            continue
+        try:
+            ko = datetime.fromisoformat(str(date).replace("Z", "+00:00"))
+            ko = ko if ko.tzinfo else ko.astimezone()
+        except (TypeError, ValueError):
+            continue
+        if not (now < ko <= now + timedelta(hours=horizon_hours)):
+            continue
+        page = sl_odds.page_for(country, league_id)
+        if page:
+            pages.add(page)
+    return sorted(pages)
 
 
 def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[str, int]:

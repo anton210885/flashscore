@@ -444,10 +444,37 @@ def pages() -> List[str]:
         return []
 
 
-def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[str, Any]:
-    """Ein kompletter Lauf: abholen, zuordnen, speichern."""
+# Unser Land (sstats country_name) bzw. Wettbewerb → Sporttip-Länderseite (für den Schnell-Scan)
+COUNTRY_PAGE = {
+    "Switzerland": "schweiz", "Germany": "deutschland", "England": "england", "Spain": "spanien",
+    "Italy": "italien", "France": "frankreich", "Portugal": "portugal", "Netherlands": "niederlande",
+    "Belgium": "belgien", "Austria": "oesterreich", "Turkey": "tuerkei", "Scotland": "schottland",
+    "Sweden": "schweden", "Norway": "norwegen", "Denmark": "daenemark", "Poland": "polen",
+    "Czech-Republic": "tschechien", "Slovakia": "slowakei", "Slovenia": "slowenien", "Croatia": "kroatien",
+    "Romania": "rumaenien", "Bulgaria": "bulgarien", "Hungary": "ungarn", "Greece": "griechenland",
+    "Iceland": "island", "Israel": "israel", "Bosnia": "bosnien-herzegowina", "Georgia": "georgien",
+    "Brazil": "brasilien", "Argentina": "argentinien", "Chile": "chile", "Uruguay": "uruguay",
+    "Bolivia": "bolivien", "Mexico": "mexiko", "USA": "usa", "Japan": "japan", "Australia": "australien",
+    "Saudi-Arabia": "saudi-arabien", "Qatar": "katar", "Egypt": "aegypten", "Algeria": "algerien",
+}
+LEAGUE_PAGE = {2: "champions-league", 3: "europa-league", 848: "conference-league"}
+
+
+def page_for(country: Any, league_id: Any) -> Optional[str]:
+    try:
+        if league_id is not None and int(league_id) in LEAGUE_PAGE:
+            return LEAGUE_PAGE[int(league_id)]
+    except (TypeError, ValueError):
+        pass
+    return COUNTRY_PAGE.get(str(country or ""))
+
+
+def run(
+    conn: sqlite3.Connection, log: Callable[[str], None] = print, only_pages: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    """Ein Lauf: abholen, zuordnen, speichern — alle Länderseiten oder nur `only_pages` (Schnell-Scan)."""
     t0 = time.time()
-    events = fetch_events(pages(), log=log)
+    events = fetch_events(only_pages if only_pages is not None else pages(), log=log)
     matched, unmatched = match_events(conn, events)
     stats = save(conn, matched, unmatched)
     stats.update({"events": len(events), "matched": len(matched), "seconds": round(time.time() - t0)})
