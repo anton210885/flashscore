@@ -36,6 +36,12 @@ def run_search(
     include_glicko: bool = False,
     top_k: int = 20,
     scope_only: bool = False,
+    bands: Optional[Dict[str, List[List[float]]]] = None,
+    metrics: Optional[List[str]] = None,
+    season_min: int = 0,
+    only_metric: bool = False,
+    ml_model: Optional[str] = None,
+    ml_top: int = 10,
     progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     step = progress or (lambda s: None)
@@ -67,13 +73,16 @@ def run_search(
         raise ValueError(f"Prüfzeitraum zu klein ({int(test.sum())} Spiele) — Stichtag früher wählen.")
 
     step("Schwellen festlegen")
-    thr = thresholds(df, train, include_glicko)
+    thr = thresholds(df, train, include_glicko, metrics)
     found: List[Dict[str, Any]] = []
     for market in markets:
         step(f"Suche {market}")
-        for band in ODDS_BANDS[market]:
-            base = {"market": market, "odds_band": band, "odds_type": odds_type}
-            found.extend(candidates(df, base, train, valid, thr, min_bets=min_bets, include_glicko=include_glicko))
+        for band in (bands or {}).get(market) or ODDS_BANDS[market]:
+            base = {"market": market, "odds_band": tuple(band), "odds_type": odds_type}
+            if season_min > 1:
+                base["season_min"] = int(season_min)
+            found.extend(candidates(df, base, train, valid, thr, min_bets=min_bets, include_glicko=include_glicko,
+                                    metrics=metrics, with_base=not only_metric))
     if not found:
         raise ValueError(f"Keine Kombination mit mindestens {min_bets} Wetten im Lernzeitraum.")
 
@@ -106,6 +115,9 @@ def run_search(
         if len(top) >= top_k:
             break
 
+    if ml_model:
+        _ml_check(top, ml_model, test_ts, ml_top, step)
+
     tested = [t for t in top if t["test"].get("n")]
     summary = {
         "n_tested": len(found),
@@ -121,6 +133,8 @@ def run_search(
         "top_test_roi_weighted": (round(100 * sum(t["test"]["profit"] for t in tested)
                                         / sum(t["test"]["n"] for t in tested), 2) if tested else None),
         "top_test_xroi_avg": _avg([t["test"].get("xroi") for t in tested]),
+        "ml_checked": sum(1 for t in top if t.get("ml") and not t["ml"].get("error")),
+        "ml_passed": sum(1 for t in top if (t.get("ml") or {}).get("passed")),
     }
     return {
         "split": str(test_ts.date()),
@@ -130,6 +144,45 @@ def run_search(
         "summary": summary,
         "top": top,
     }
+
+
+def _ml_check(top: List[Dict[str, Any]], model: str, test_ts: pd.Timestamp, limit: int,
+              step: Callable[[str], None]) -> None:
+    """Die besten Kombinationen zusätzlich mit dem ML-Strategie-Filter prüfen.
+
+    Lernt auf allen Wetten vor dem Prüfzeitraum (Lernen + Auswahl), testet im Prüfzeitraum —
+    derselbe Zeitschnitt wie die Suche, also ohne Blick in die Zukunft.
+    """
+    from services import ml_service as ml
+
+    todo = [t for t in top if t["stable"]][:limit] or top[:limit]
+    for i, t in enumerate(todo, 1):
+        step(f"ML-Prüfung {i}/{len(todo)}: {t['label']}")
+        try:
+            r = ml.strategy_filter_eval(t["filters"], {"model": model, "split": str(test_ts.date()),
+                                                      "calibration": "none"}, lambda _s: None)
+        except ValueError as e:
+            t["ml"] = {"error": str(e)}
+            continue
+        sel = {x["label"]: x for x in r["selections"]}
+        all_ = sel.get("Alle Wetten der Strategie") or {}
+        best = sel.get("Modell: bessere Hälfte") or {}
+        worse = sel.get("Modell: schlechtere Hälfte (zur Kontrolle)") or {}
+        ev0 = sel.get("Modell: Erwartungswert > 0 %") or {}
+        a, b, w = all_.get("roi_pct"), best.get("roi_pct"), worse.get("roi_pct")
+        separates = None not in (a, b, w) and b > a > w
+        learned = not any("nichts gelernt" in n for n in r.get("notes") or [])
+        t["ml"] = {
+            "model": model,
+            "n_train": r["n_train"], "n_test": r["n_test"],
+            "all": all_, "better": best, "worse": worse, "ev_pos": ev0,
+            "separates": bool(separates and learned),
+            "learned": learned,
+            # besteht: Strategie hält im Prüfzeitraum UND der ML-Filter trennt gute von schlechten Wetten
+            "passed": bool(separates and learned and (a or 0) > 0 and (b or 0) > 0),
+            "importance": r.get("importance", [])[:5],
+            "notes": r.get("notes", []),
+        }
 
 
 def pretty_print(result: Dict[str, Any]) -> None:

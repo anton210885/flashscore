@@ -33,6 +33,7 @@ MARKET_FILTER_KEY = {"Home": "home", "Draw": "draw", "Away": "away", "Over 2.5":
 
 _QUERY = """
 SELECT g.game_id, g.date, g.league_id, g.country_name, g.league_name,
+       g.season_year, g.home_team_id, g.away_team_id,
        g.home_ft_result AS hg, g.away_ft_result AS ag,
        g.home_rating, g.away_rating, g.xg_glicko_home, g.xg_glicko_away,
        o.odd_home, o.odd_draw, o.odd_away, o.odd_over_25, o.odd_under_25,
@@ -52,6 +53,36 @@ def _div(a: pd.Series, b: pd.Series) -> pd.Series:
     return a.where(b > 0) / b.where(b > 0)
 
 
+def _season_numbers(df: pd.DataFrame) -> None:
+    """Saison-Spielnr. je Team (1 = erstes Liga-Spiel der Saison) wie web_strategy_service._season_n_map."""
+    df["season_n_h"] = np.nan
+    df["season_n_a"] = np.nan
+    ok = df.home_team_id.notna() & df.away_team_id.notna() & df.season_year.notna()
+    if not ok.any():
+        return
+    sub = df[ok]
+    long = pd.concat([
+        pd.DataFrame({"i": sub.index, "side": "h", "team": sub.home_team_id}),
+        pd.DataFrame({"i": sub.index, "side": "a", "team": sub.away_team_id}),
+    ])
+    long["league"] = df.league_id.reindex(long.i).to_numpy()
+    long["season"] = df.season_year.reindex(long.i).to_numpy()
+    long = long.sort_values(["i", "side"], kind="stable")  # df ist bereits nach Datum, game_id sortiert
+    long["n"] = long.groupby(["league", "season", "team"]).cumcount() + 1
+    for side in ("h", "a"):
+        part = long[long.side == side]
+        df.loc[part.i.to_numpy(), f"season_n_{side}"] = part.n.to_numpy(float)
+
+
+def season_mask(df: pd.DataFrame, season_min: int) -> np.ndarray:
+    """Beide Teams haben mindestens season_min Saison-Spiele (inkl. diesem) — sonst sind Saison-Ø zu wackelig."""
+    if not season_min or season_min <= 1:
+        return np.ones(len(df), bool)
+    h, a = df.season_n_h.to_numpy(float), df.season_n_a.to_numpy(float)
+    with np.errstate(invalid="ignore"):
+        return (h >= season_min) & (a >= season_min)
+
+
 def load_rows(db: Optional[str] = None, scope_only: bool = False) -> pd.DataFrame:
     conn = sqlite3.connect(f"file:{db or DB_PATH}?mode=ro", uri=True, timeout=30)
     try:
@@ -64,7 +95,8 @@ def load_rows(db: Optional[str] = None, scope_only: bool = False) -> pd.DataFram
         if ids:
             df = df[df.league_id.isin(list(ids))]
     df["date"] = pd.to_datetime(df["date"], utc=True, errors="coerce")
-    df = df.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+    df = df.dropna(subset=["date"]).sort_values(["date", "game_id"]).reset_index(drop=True)
+    _season_numbers(df)
     # Attribute wie strategy_service._comparison_attr_value / power_tempo_value
     attrs = pd.DataFrame(index=df.index)
     attrs["power_home"] = _div(df.home_avg_xg, df.home_avg_xga)
@@ -77,6 +109,7 @@ def load_rows(db: Optional[str] = None, scope_only: bool = False) -> pd.DataFram
     attrs["form2_avg_xg_home"], attrs["form2_avg_xg_away"] = df.home_avg_xg, df.away_avg_xg
     attrs["form2_avg_xga_home"], attrs["form2_avg_xga_away"] = df.home_avg_xga, df.away_avg_xga
     attrs["hometeam_pred_xg"], attrs["awayteam_pred_xg"] = df.hometeam_pred_xg, df.awayteam_pred_xg
+    attrs["hometeam_home_xg"], attrs["awayteam_away_xg"] = df.hometeam_home_xg, df.awayteam_away_xg
     attrs["rating_home"], attrs["rating_away"] = df.home_rating, df.away_rating
     attrs["xg_home_glicko"], attrs["xg_away_glicko"] = df.xg_glicko_home, df.xg_glicko_away
     for name, (a1, op, a2, *_rest) in METRICS.items():
@@ -122,7 +155,7 @@ def stats(profit: np.ndarray, xroi: np.ndarray, odds: np.ndarray) -> Dict[str, A
 
 def combo_mask(df: pd.DataFrame, combo: Dict[str, Any], odds: np.ndarray) -> np.ndarray:
     lo, hi = combo["odds_band"]
-    mask = ~np.isnan(odds) & (odds >= lo) & (odds <= hi)
+    mask = ~np.isnan(odds) & (odds >= lo) & (odds <= hi) & season_mask(df, combo.get("season_min") or 0)
     if combo.get("metric"):
         mask &= condition(df[f"m_{combo['metric']}"].to_numpy(float), combo["direction"], float(combo["threshold"]))
     return mask
@@ -159,6 +192,8 @@ def combo_to_filters(combo: Dict[str, Any]) -> Dict[str, Any]:
         f"odds_{key}_min": str(lo),
         f"odds_{key}_max": str(hi),
     }
+    if (combo.get("season_min") or 0) > 1:
+        f["season_games_home_min"] = f["season_games_away_min"] = str(int(combo["season_min"]))
     if combo.get("metric"):
         a1, op, a2 = METRICS[combo["metric"]][:3]
         thr = round(float(combo["threshold"]), 4)
@@ -179,6 +214,8 @@ def combo_to_filters(combo: Dict[str, Any]) -> Dict[str, Any]:
 def describe(combo: Dict[str, Any]) -> str:
     lo, hi = combo["odds_band"]
     s = f"{combo['market']} {lo:g}–{hi:g} ({combo.get('odds_type', 'opening')})"
+    if (combo.get("season_min") or 0) > 1:
+        s += f" · ab Spiel {int(combo['season_min'])}"
     if combo.get("metric"):
         label, thr = METRICS[combo["metric"]][3], round(float(combo["threshold"]), 3)
         s += (f" · |{label}| ≤ {thr:g}" if combo["direction"] == "abs<="

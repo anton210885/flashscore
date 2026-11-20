@@ -541,7 +541,6 @@ def _strat_features(df: pd.DataFrame, groups: List[str]) -> pd.DataFrame:
 
 def _run_strategy(cfg: Dict[str, Any], step: Callable[[str], None]) -> Dict[str, Any]:
     from services import strategy_presets_service as presets_svc
-    from services import web_strategy_service as strategy_svc
 
     model = cfg["model"]
     if "strategy" not in MODELS[model]["modes"]:
@@ -549,10 +548,23 @@ def _run_strategy(cfg: Dict[str, Any], step: Callable[[str], None]) -> Dict[str,
     preset = next((p for p in presets_svc.load_presets() if p.get("id") == cfg.get("preset_id")), None)
     if not preset:
         raise ValueError("Strategie nicht gefunden.")
+    out = strategy_filter_eval(preset.get("filters") or {}, cfg, step)
+    out["preset"] = {"id": preset.get("id"), "name": preset.get("name")}
+    return out
+
+
+def strategy_filter_eval(filters: Dict[str, Any], cfg: Dict[str, Any], step: Callable[[str], None]) -> Dict[str, Any]:
+    """ML-Filter für beliebige Strategie-Filter: lernen vor dem Stichtag, prüfen danach.
+
+    cfg: model, split ("auto" oder Datum), calibration, features (Gruppen, optional).
+    Wird vom Tab „Machine Learning“ (gespeicherte Strategie) und vom Strategie-Builder genutzt.
+    """
+    from services import web_strategy_service as strategy_svc
+
+    model = cfg["model"]
     step("Strategie-Wetten laden")
     rows: List[Dict[str, Any]] = []
-    res = strategy_svc.analyze(preset.get("filters") or {}, limit_results=1, skip_upcoming=True,
-                               collect_results_out=rows)
+    res = strategy_svc.analyze(filters, limit_results=1, skip_upcoming=True, collect_results_out=rows)
     if not res.get("ok", True) and not rows:
         raise ValueError(res.get("error") or "Strategie liefert keine Wetten.")
     df = pd.DataFrame(rows)
@@ -625,8 +637,7 @@ def _run_strategy(cfg: Dict[str, Any], step: Callable[[str], None]) -> Dict[str,
     better = bool(best.get("n") and base.get("n") and best["roi_pct"] > base["roi_pct"]
                   and selections[4].get("roi_pct", 0) < base["roi_pct"])
     return {
-        "preset": {"id": preset.get("id"), "name": preset.get("name")},
-        "odds_type": (preset.get("filters") or {}).get("odds_type") or "closing",
+        "odds_type": filters.get("odds_type") or "closing",
         "n_train": int(tr.sum()), "n_test": int(te.sum()), "split_used": str(split.date()),
         "train_from": str(df.date[tr].min().date()), "test_to": str(df.date[te].max().date()),
         "train_roi_pct": round(float(df.profit.astype(float)[tr].mean() * 100), 2),

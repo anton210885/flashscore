@@ -8,6 +8,14 @@ const signed = (v, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${num(v, d
 const cls = (v) => (v == null ? '' : v > 0 ? 'diff-pos' : v < 0 ? 'diff-neg' : '')
 const when = (s) => (s ? s.replace('T', ' ').slice(0, 16) : '')
 const span = (s) => (s?.roi_lo != null ? `${signed(s.roi_lo)} … ${signed(s.roi_hi)}` : '')
+const KIND = { Home: 'diff', Away: 'diff', Draw: 'diff', 'Over 2.5': 'sum', 'Under 2.5': 'sum' }
+/** „1.01-1.3, 1.31-1.5“ oder „1,01–1,3; 1,31–1,5“ → [[1.01, 1.3], [1.31, 1.5]] */
+const parseBands = (text) =>
+  [...String(text || '').matchAll(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g)].map((m) => [
+    Number(m[1].replace(',', '.')),
+    Number(m[2].replace(',', '.')),
+  ])
+const bandsText = (list) => (list || []).map(([a, b]) => `${a}-${b}`).join(', ')
 
 /** Automatische Strategie-Suche: lernen bis Stichtag, prüfen danach — und Treffer als Strategie speichern */
 export default function StrategyBuilderBlock() {
@@ -26,6 +34,12 @@ export default function StrategyBuilderBlock() {
     min_bets: 50,
     include_glicko: false,
     scope_only: false,
+    bands: {},
+    metrics: [],
+    only_metric: false,
+    season_min: 0,
+    ml_model: '',
+    ml_top: 10,
   })
 
   const load = useCallback(() => {
@@ -70,8 +84,26 @@ export default function StrategyBuilderBlock() {
   const toggleMarket = (m) =>
     setCfg((x) => ({ ...x, markets: x.markets.includes(m) ? x.markets.filter((y) => y !== m) : [...x.markets, m] }))
 
+  const toggleMetric = (id) =>
+    setCfg((x) => ({ ...x, metrics: x.metrics.includes(id) ? x.metrics.filter((y) => y !== id) : [...x.metrics, id] }))
+  const kinds = new Set(cfg.markets.map((m) => KIND[m]))
+  const metricChoices = (catalog?.metrics || []).filter((m) => kinds.has(m.kind) && (cfg.include_glicko || !m.glicko))
+
   const start = () => {
     setMsg('')
+    const bands = {}
+    for (const m of cfg.markets) {
+      const t = cfg.bands[m]
+      if (t && t.trim()) {
+        const list = parseBands(t)
+        if (!list.length) {
+          setError(`Quotenbänder für ${m} nicht lesbar — Beispiel: 1.01-1.3, 1.31-1.5`)
+          return
+        }
+        bands[m] = list
+      }
+    }
+    const metrics = cfg.metrics.filter((id) => metricChoices.some((m) => m.id === id))
     api
       .builderStart({
         markets: cfg.markets,
@@ -80,6 +112,12 @@ export default function StrategyBuilderBlock() {
         min_bets: Number(cfg.min_bets) || 50,
         include_glicko: cfg.include_glicko,
         scope_only: cfg.scope_only,
+        bands,
+        metrics,
+        only_metric: cfg.only_metric && metrics.length > 0,
+        season_min: Number(cfg.season_min) || 0,
+        ml_model: cfg.ml_model || null,
+        ml_top: Number(cfg.ml_top) || 10,
       })
       .then((r) => {
         if (!r.started) setError(r.error || 'Konnte nicht starten')
@@ -139,6 +177,63 @@ export default function StrategyBuilderBlock() {
               <option value="closing">Closing (kurz vor Anpfiff)</option>
             </select>
           </label>
+          {cfg.markets.map((m) => (
+            <label className="strat-field" key={`b-${m}`}>
+              Quotenbänder {m} (leer = Standard)
+              <input
+                type="text"
+                placeholder={bandsText(catalog?.bands?.[m])}
+                value={cfg.bands[m] || ''}
+                onChange={(e) => setCfg((x) => ({ ...x, bands: { ...x.bands, [m]: e.target.value } }))}
+              />
+            </label>
+          ))}
+          <div className="strat-field">
+            Parameter (keiner gewählt = alle passenden)
+            <div className="ml-checks">
+              {metricChoices.map((m) => (
+                <label key={m.id}>
+                  <input type="checkbox" checked={cfg.metrics.includes(m.id)} onChange={() => toggleMetric(m.id)} />
+                  {m.label}
+                  {m.glicko ? ' (Glicko)' : ''}
+                </label>
+              ))}
+              {cfg.metrics.length ? (
+                <label title="Sonst wird auch das reine Quotenband ohne Bedingung bewertet">
+                  <input type="checkbox" checked={cfg.only_metric} onChange={(e) => set('only_metric', e.target.checked)} />
+                  Nur mit Bedingung (Quotenband allein nicht zeigen)
+                </label>
+              ) : null}
+            </div>
+          </div>
+          <label className="strat-field">
+            Saison-Spiel-Nr. ab (beide Teams, 0 = egal)
+            <input
+              type="number"
+              min={0}
+              max={30}
+              title="Z. B. 6: Saison-Durchschnitte erst ab dem 6. Liga-Spiel jedes Teams — vorher zu wackelig"
+              value={cfg.season_min}
+              onChange={(e) => set('season_min', e.target.value)}
+            />
+          </label>
+          <label className="strat-field">
+            ML-Prüfung der besten Treffer
+            <select value={cfg.ml_model} onChange={(e) => set('ml_model', e.target.value)}>
+              <option value="">keine</option>
+              {(catalog?.ml_models || []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {cfg.ml_model ? (
+            <label className="strat-field">
+              Wie viele Treffer mit ML prüfen (je ca. 25 s)
+              <input type="number" min={1} max={20} value={cfg.ml_top} onChange={(e) => set('ml_top', e.target.value)} />
+            </label>
+          ) : null}
           <label className="strat-field">
             Mindestens Wetten im Lernzeitraum
             <input
@@ -203,6 +298,12 @@ export default function StrategyBuilderBlock() {
               Richtung gegangen — ein guter früher Hinweis.
             </li>
             <li>
+              <b>ML-Prüfung</b>: Für die besten Treffer lernt ein Modell auf allen Wetten vor dem Prüfzeitraum, welche
+              Wetten man besser weglässt, und sortiert dann die Wetten im Prüfzeitraum. <b>Besteht</b> heisst: die
+              Strategie ist im Prüfzeitraum im Plus, die vom Modell bevorzugten Wetten sind besser als alle und die
+              aussortierten schlechter.
+            </li>
+            <li>
               <b>Speichern</b> legt die Kombination als Strategie an. Ab dann zeichnet die Verifikation ihre echten Wetten auf —
               der ehrlichste Test.
             </li>
@@ -229,6 +330,7 @@ export default function StrategyBuilderBlock() {
                   <th className="num">Top: Lern-ROI Ø</th>
                   <th className="num">Top: Prüf-ROI Ø</th>
                   <th className="num">im Plus (Prüfung)</th>
+                  <th className="num">ML besteht</th>
                   <th />
                 </tr>
               </thead>
@@ -251,6 +353,9 @@ export default function StrategyBuilderBlock() {
                     </td>
                     <td className="num">
                       {r.summary ? `${r.summary.top_test_positive} / ${r.summary.top_test_n}` : '—'}
+                    </td>
+                    <td className="num">
+                      {r.config?.ml_model && r.summary ? `${r.summary.ml_passed ?? 0} / ${r.summary.ml_checked ?? 0}` : '—'}
                     </td>
                     <td>
                       {isAdmin ? (
@@ -298,6 +403,9 @@ export default function StrategyBuilderBlock() {
             {(s.top_test_roi_weighted ?? s.top_test_roi_avg) > 0
               ? 'Ein Teil hält — Kandidaten als Strategie speichern und in der Verifikation beobachten.'
               : 'Im Prüfzeitraum kein Vorteil — das meiste war Zufall.'}
+            {detail.config?.ml_model
+              ? ` ML-Prüfung: ${s.ml_passed ?? 0} von ${s.ml_checked ?? 0} geprüften Strategien bestehen.`
+              : ''}
           </div>
           <div className="table-wrap">
             <table className="data-table ml-small">
@@ -314,6 +422,7 @@ export default function StrategyBuilderBlock() {
                   <th className="num">Prüf: ROI</th>
                   <th className="num">Prüf: Treffer</th>
                   <th className="num">Prüf: xROI</th>
+                  {detail.config?.ml_model ? <th>ML: alle → bevorzugt / aussortiert</th> : null}
                   <th />
                 </tr>
               </thead>
@@ -335,6 +444,7 @@ export default function StrategyBuilderBlock() {
                     <td className={`num ${cls(r.test.roi)}`}>{signed(r.test.roi)}</td>
                     <td className="num">{r.test.hit != null ? `${num(r.test.hit, 0)} %` : '—'}</td>
                     <td className={`num ${cls(r.test.xroi)}`}>{signed(r.test.xroi, 2)}</td>
+                    {detail.config?.ml_model ? <MlCell ml={r.ml} /> : null}
                     <td>
                       {isAdmin ? (
                         <button type="button" className="nav-btn nav-btn--muted ml-save" onClick={() => save(i, r)}>
@@ -356,5 +466,41 @@ export default function StrategyBuilderBlock() {
         <div className="error-banner">{detail.error}</div>
       ) : null}
     </>
+  )
+}
+
+/** ML-Prüfung einer Kombination: ROI aller Wetten → vom Modell bevorzugte Hälfte / aussortierte Hälfte */
+function MlCell({ ml }) {
+  if (!ml) return <td className="muted">nicht geprüft</td>
+  if (ml.error)
+    return (
+      <td className="muted" title={ml.error}>
+        zu wenig Wetten
+      </td>
+    )
+  const tip = [
+    `Gelernt auf ${ml.n_train} Wetten, geprüft auf ${ml.n_test}.`,
+    ml.importance?.length ? `Wichtigste Merkmale: ${ml.importance.map((x) => x.feature).join(', ')}` : '',
+    ...(ml.notes || []),
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <td title={tip}>
+      <span className={cls(ml.all?.roi_pct)}>{signed(ml.all?.roi_pct)}</span>
+      {' → '}
+      <b className={cls(ml.better?.roi_pct)}>{signed(ml.better?.roi_pct)}</b>
+      {' / '}
+      <span className={cls(ml.worse?.roi_pct)}>{signed(ml.worse?.roi_pct)}</span>
+      {ml.passed ? (
+        <span className="dq-chip dq-ok ml-tag">besteht</span>
+      ) : !ml.learned ? (
+        <span className="dq-chip dq-info ml-tag">nichts gelernt</span>
+      ) : ml.separates ? (
+        <span className="dq-chip dq-info ml-tag">trennt, aber Minus</span>
+      ) : (
+        <span className="dq-chip dq-warn ml-tag">trennt nicht</span>
+      )}
+    </td>
   )
 }

@@ -24,11 +24,14 @@ _state: Dict[str, Any] = {"running": False, "run_id": None, "started_at": None, 
 
 def catalog() -> Dict[str, Any]:
     from strategy_builder.search_space import METRICS, ODDS_BANDS
+    from services import ml_service as ml
 
     return {
         "markets": list(ODDS_BANDS),
         "metrics": [{"id": k, "label": v[3], "glicko": v[4], "kind": v[5]} for k, v in METRICS.items()],
         "bands": {k: [list(b) for b in v] for k, v in ODDS_BANDS.items()},
+        "ml_models": [{"id": k, "label": v["label"]} for k, v in ml.MODELS.items()
+                      if "strategy" in v["modes"] and ml._available(k)],
     }
 
 
@@ -42,7 +45,36 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
             split = str(datetime.fromisoformat(str(split)[:10]).date())
         except ValueError:
             raise ValueError("Stichtag ungültig.")
+    from strategy_builder.search_space import METRICS
+    from services import ml_service as ml
+
+    bands: Dict[str, Any] = {}
+    for m, lst in (cfg.get("bands") or {}).items():
+        if m not in markets:
+            continue
+        ok = []
+        for b in lst or []:
+            try:
+                lo, hi = float(b[0]), float(b[1])
+            except (TypeError, ValueError, IndexError):
+                raise ValueError(f"Quotenband für {m} ungültig.")
+            if not (1.0 < lo < hi <= 50):
+                raise ValueError(f"Quotenband {lo:g}–{hi:g} für {m} ungültig.")
+            ok.append([lo, hi])
+        if ok:
+            bands[m] = ok[:20]
+    metrics = [x for x in cfg.get("metrics") or [] if x in METRICS] or None
+    ml_model = cfg.get("ml_model") or None
+    if ml_model and (ml_model not in ml.MODELS or "strategy" not in ml.MODELS[ml_model]["modes"]
+                     or not ml._available(ml_model)):
+        raise ValueError("ML-Modell nicht verfügbar.")
     return {
+        "bands": bands or None,
+        "metrics": metrics,
+        "season_min": max(0, min(30, int(cfg.get("season_min") or 0))),
+        "only_metric": bool(cfg.get("only_metric")) and bool(metrics),
+        "ml_model": ml_model,
+        "ml_top": max(1, min(20, int(cfg.get("ml_top") or 10))),
         "markets": markets,
         "odds_type": "closing" if cfg.get("odds_type") == "closing" else "opening",
         "split": split,

@@ -38,6 +38,8 @@ METRICS: Dict[str, Tuple[str, str, str, str, bool, str, float]] = {
     "pred_xg_diff": ("hometeam_pred_xg", "-", "awayteam_pred_xg", "pred. xG Diff", False, "diff", 0.1),
     "xg_form2_diff": ("xg_form2_home", "-", "xg_form2_away", "xG Form2 Diff (H−A)", False, "diff", 0.1),
     "form2_xg_diff": ("form2_avg_xg_home", "-", "form2_avg_xg_away", "Ø xG Diff (Saison)", False, "diff", 0.1),
+    "xg_venue_diff": ("hometeam_home_xg", "-", "awayteam_away_xg", "Ø xG Diff (Heim-/Ausw.-Spiele)", False, "diff", 0.1),
+    "power_diff": ("power_home", "-", "power_away", "Power Diff (Saison)", False, "diff", 0.2),
     "rating_diff": ("rating_home", "-", "rating_away", "Glicko Rating Diff (H−A)", True, "diff", 25.0),
     "xg_glicko_diff": ("xg_home_glicko", "-", "xg_away_glicko", "xG Glicko Diff (H−A)", True, "diff", 0.1),
     # Summen / Tempo (für Über / Unter)
