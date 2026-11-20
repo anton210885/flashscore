@@ -2154,4 +2154,5 @@ code {
 .notify-box{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin:.25rem 0 .6rem;font-size:.9rem}
 .notify-bell{background:none;border:0;cursor:pointer;padding:0 .3rem 0 0;font-size:.95rem;opacity:.45;line-height:1}
 .notify-bell:hover{opacity:.8}
+.notify-code{font-size:1rem;letter-spacing:.12em;padding:.1rem .4rem;border-radius:4px;background:rgba(61,156,253,.15);user-select:all}
 .notify-bell--on{opacity:1}

@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS notify_subscriptions (
     created_at TEXT,
     PRIMARY KEY (user_id, strategy_id)
 );
+CREATE TABLE IF NOT EXISTS notify_link_codes (
+    code TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notify_sent (
     user_id INTEGER NOT NULL,
     strategy_id TEXT NOT NULL,
@@ -44,7 +49,6 @@ CREATE TABLE IF NOT EXISTS notify_sent (
 );
 """
 
-_pending: Dict[str, tuple] = {}  # Verknüpfungs-Code -> (user_id, gültig bis)
 _lock = threading.Lock()
 
 
@@ -64,41 +68,58 @@ def chat_of(conn: sqlite3.Connection, user_id: int) -> Optional[int]:
     return int(row[0]) if row else None
 
 
-def start_link(user_id: int) -> Dict[str, Any]:
-    """Einmal-Code für https://t.me/<bot>?start=<code> (15 Min gültig)."""
+_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne 0/O, 1/I — gut abtippbar
+
+
+def start_link(conn: sqlite3.Connection, user_id: int) -> Dict[str, Any]:
+    """Einmal-Code (15 Min gültig) — als Link t.me/<bot>?start=<code> oder zum Abtippen im Bot.
+
+    Liegt in der Datenbank, damit ein Neustart des Servers laufende Verknüpfungen nicht verwirft.
+    """
+    ensure_schema(conn)
     bot = tg.bot_username()
     if not bot:
         raise tg.TelegramError("Kein Telegram-Bot eingerichtet (TELEGRAM_BOT_TOKEN fehlt).")
-    code = secrets.token_urlsafe(12)
-    with _lock:
-        now = time.time()
-        for c in [c for c, (_, exp) in _pending.items() if exp < now]:
-            _pending.pop(c, None)
-        _pending[code] = (int(user_id), now + LINK_MINUTES * 60)
-    return {"url": f"https://t.me/{bot}?start={code}", "bot": bot, "minutes": LINK_MINUTES}
+    code = "".join(secrets.choice(_CODE_CHARS) for _ in range(8))
+    now = time.time()
+    conn.execute("DELETE FROM notify_link_codes WHERE expires_at < ? OR user_id = ?", (now, int(user_id)))
+    conn.execute("INSERT INTO notify_link_codes (code, user_id, expires_at) VALUES (?, ?, ?)",
+                 (code, int(user_id), now + LINK_MINUTES * 60))
+    conn.commit()
+    return {"url": f"https://t.me/{bot}?start={code}", "bot": bot, "code": code, "minutes": LINK_MINUTES}
 
 
 def check_link(conn: sqlite3.Connection, user_id: int) -> bool:
-    """Neue /start-Nachrichten lesen und alle passenden Codes verknüpfen; True = dieses Konto verbunden."""
+    """Neue Nachrichten an den Bot lesen und passende Codes verknüpfen; True = dieses Konto verbunden."""
     ensure_schema(conn)
-    found = tg.find_start_codes()
     with _lock:
+        messages = tg.read_private_messages()
         now = time.time()
-        for code, chat_id in found.items():
-            hit = _pending.get(code)
-            if not hit or hit[1] < now or chat_id is None:
+        for chat_id, text in messages:
+            code = tg.code_from_text(text)
+            row = conn.execute("SELECT user_id FROM notify_link_codes WHERE code = ? AND expires_at >= ?",
+                               (code, now)).fetchone() if code else None
+            if not row:
+                reply = ("Hallo! Um Meldungen zu bekommen, in der Flashscore-App unter Verifikation → "
+                         "„Telegram verbinden“ klicken und den angezeigten Code hier senden.")
+                if code:
+                    reply = "❌ Code unbekannt oder abgelaufen. In der App einen neuen Code erzeugen und hier senden."
+                try:
+                    tg.send(chat_id, reply)
+                except tg.TelegramError:
+                    pass
                 continue
-            _pending.pop(code, None)
+            conn.execute("DELETE FROM notify_link_codes WHERE code = ?", (code,))
             conn.execute(
                 """INSERT INTO notify_telegram (user_id, chat_id, linked_at) VALUES (?, ?, ?)
                    ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, linked_at = excluded.linked_at""",
-                (hit[0], int(chat_id), _now()),
+                (int(row[0]), int(chat_id), _now()),
             )
             try:
                 tg.send(chat_id, "✅ Verbunden. Du bekommst hier Meldungen, sobald Swisslos ein Spiel deiner Strategien eröffnet.")
             except tg.TelegramError:
                 pass
-    conn.commit()
+        conn.commit()
     return chat_of(conn, user_id) is not None
 
 

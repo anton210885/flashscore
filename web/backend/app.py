@@ -495,7 +495,7 @@ def notify_link(request: Request):
     from services import notify_service
 
     user = auth.current_user(request)
-    return _notify_call(lambda conn: notify_service.start_link(user["id"]))
+    return _notify_call(lambda conn: notify_service.start_link(conn, user["id"]))
 
 
 @app.post("/api/notify/link/check")

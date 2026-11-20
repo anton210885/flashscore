@@ -86,7 +86,10 @@ export function TelegramBox({ notify }) {
       if (r.linked) {
         setLink(null)
         load()
-      } else setInfo('Noch keine Nachricht vom Bot erhalten — in Telegram „Start“ tippen, dann nochmals prüfen.')
+      } else
+        setInfo(
+          `Noch kein gültiger Code beim Bot angekommen — in Telegram dem Bot @${link?.bot || ''} den Code ${link?.code || ''} senden, dann nochmals prüfen.`,
+        )
     })
   const test = () => run(api.notifyTest(), () => setInfo('Testnachricht gesendet.'))
   const unlink = () => run(api.notifyUnlink(), () => load())
@@ -115,7 +118,11 @@ export function TelegramBox({ notify }) {
           <a href={link.url} target="_blank" rel="noreferrer">
             Bot @{link.bot} in Telegram öffnen
           </a>{' '}
-          <span className="muted">und „Start“ tippen · 2.</span>{' '}
+          <span className="muted">und „Start“ tippen — oder dem Bot diesen Code senden:</span>{' '}
+          <code className="notify-code" title={`${link.minutes} Minuten gültig`}>
+            {link.code}
+          </code>{' '}
+          <span className="muted">· 2.</span>{' '}
           <button type="button" className="nav-btn" disabled={busy} onClick={check}>
             Verbindung prüfen
           </button>

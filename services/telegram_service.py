@@ -67,18 +67,25 @@ def send(chat_id: Any, text: str) -> None:
     )
 
 
-def find_start_codes() -> Dict[str, Any]:
-    """Neue „/start <code>“-Nachrichten an den Bot: {code: chat_id}. Bestätigt die gelesenen Updates."""
+def read_private_messages() -> List[tuple]:
+    """Neue Textnachrichten aus Privat-Chats an den Bot: [(chat_id, text)]. Bestätigt die gelesenen Updates."""
     updates: List[Dict[str, Any]] = _call("getUpdates", timeout=0, allowed_updates=["message"]) or []
-    found: Dict[str, Any] = {}
+    out: List[tuple] = []
     last = None
     for u in updates:
         last = u.get("update_id")
         msg = u.get("message") or {}
-        text = str(msg.get("text") or "").strip()
         chat = msg.get("chat") or {}
-        if text.startswith("/start ") and chat.get("type") == "private":
-            found[text.split(" ", 1)[1].strip()] = chat.get("id")
+        if chat.get("type") == "private" and chat.get("id") is not None:
+            out.append((chat["id"], str(msg.get("text") or "").strip()))
     if last is not None:
         _call("getUpdates", offset=int(last) + 1, timeout=0)
-    return found
+    return out
+
+
+def code_from_text(text: str) -> str:
+    """„/start ABCD1234“, „/start@Bot ABCD1234“ oder nur „ABCD1234“ → „ABCD1234“ (sonst "")."""
+    parts = str(text or "").strip().split()
+    if parts and parts[0].lower().startswith("/start"):
+        parts = parts[1:]
+    return parts[0].upper() if len(parts) == 1 else ""
