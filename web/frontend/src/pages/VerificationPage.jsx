@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import ProfitChart from '../components/ProfitChart'
 import SwisslosBadge from '../components/SwisslosBadge'
 import StrategyHover, { fromForward, fromHistory } from '../components/StrategyHover'
+import { NotifyBell, TelegramBox, useNotify } from '../components/TelegramNotify'
 import { fmtDay, historyTitle } from '../strategyChanges'
 
 function num(v, digits = 2) {
@@ -138,6 +139,7 @@ function VersionBadge({ s }) {
 export default function VerificationPage() {
   const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
+  const notify = useNotify()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -424,6 +426,7 @@ export default function VerificationPage() {
       <ProfitChart bets={marketBets} strategies={data?.summary || []} />
 
       <h2 className="page-sub" style={{ marginTop: '0.5rem' }}>Pro Strategie</h2>
+      <TelegramBox notify={notify} />
       {!summary.length && !loading ? (
         <p className="muted">
           Noch keine Einträge. Die Pipeline prüft stündlich — oder „Jetzt prüfen“ klicken.
@@ -473,6 +476,7 @@ export default function VerificationPage() {
                     title="Klick → nur diese Strategie anzeigen"
                   >
                     <td>
+                      <NotifyBell notify={notify} strategyId={s.strategy_id} />
                       <StrategyHover
                         name={strategy === s.strategy_id ? <strong>{s.strategy}</strong> : s.strategy}
                         backtest={fromHistory(s.backtest)}

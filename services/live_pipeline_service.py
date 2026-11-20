@@ -1165,7 +1165,19 @@ class LivePipelineService:
             f"abgerechnet={stats['settled']} fehler={len(stats['errors'])}"
         )
         self._jobs["verify"] = {"last_run": _now_iso(), "ok": not stats["errors"], "stats": stats}
+        self._notify(conn)
         return stats
+
+    def _notify(self, conn: Any) -> None:
+        """Telegram: neu bei Swisslos eröffnete Treffer abonnierter Strategien melden."""
+        try:
+            from services import notify_service
+
+            n = notify_service.run(conn, log=self.log)
+            if n["sent"] or n["errors"]:
+                self.log(f"telegram: gesendet={n['sent']} fehler={n['errors']} offen={n['due'] - n['sent']}")
+        except Exception as e:
+            self.log(f"telegram: Fehler: {e}")
 
     # ── Job 7: Swisslos-Quoten (eigener Thread, ein Lauf dauert einige Minuten) ─
 
@@ -1189,6 +1201,7 @@ class LivePipelineService:
                 f"dauer={stats['seconds']}s"
             )
             self._jobs["swisslos"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
+            self._notify(conn)
         except Exception as e:
             stats = {"error": str(e)}
             self.log(f"swisslos: Fehler: {e}")

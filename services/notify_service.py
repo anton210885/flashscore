@@ -1,0 +1,246 @@
+"""Telegram-Benachrichtigung: Swisslos hat ein Spiel eröffnet, das zu einer abonnierten Strategie passt.
+
+Pro Konto: Telegram-Chat verknüpfen und Strategien mit der Glocke abonnieren.
+Gemeldet wird jedes (Konto, Strategie, Spiel, Markt) genau einmal — sobald das Spiel als
+offener Strategie-Treffer in der Verifikation steht UND Swisslos eine Quote für den Markt hat.
+"""
+from __future__ import annotations
+
+import html
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional
+from zoneinfo import ZoneInfo
+
+from services import swisslos_odds_service as sl_odds
+from services import telegram_service as tg
+
+TZ = ZoneInfo("Europe/Zurich")
+LINK_MINUTES = 15
+MAX_PER_RUN = 30  # Schutz vor einer Nachrichtenflut (Rest kommt beim nächsten Lauf)
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS notify_telegram (
+    user_id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    linked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS notify_subscriptions (
+    user_id INTEGER NOT NULL,
+    strategy_id TEXT NOT NULL,
+    created_at TEXT,
+    PRIMARY KEY (user_id, strategy_id)
+);
+CREATE TABLE IF NOT EXISTS notify_sent (
+    user_id INTEGER NOT NULL,
+    strategy_id TEXT NOT NULL,
+    game_id INTEGER NOT NULL,
+    market TEXT NOT NULL,
+    sent_at TEXT,
+    PRIMARY KEY (user_id, strategy_id, game_id, market)
+);
+"""
+
+_pending: Dict[str, tuple] = {}  # Verknüpfungs-Code -> (user_id, gültig bis)
+_lock = threading.Lock()
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA_SQL)
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+# ── Konto ↔ Telegram ───────────────────────────────────────────────────
+
+def chat_of(conn: sqlite3.Connection, user_id: int) -> Optional[int]:
+    ensure_schema(conn)
+    row = conn.execute("SELECT chat_id FROM notify_telegram WHERE user_id = ?", (int(user_id),)).fetchone()
+    return int(row[0]) if row else None
+
+
+def start_link(user_id: int) -> Dict[str, Any]:
+    """Einmal-Code für https://t.me/<bot>?start=<code> (15 Min gültig)."""
+    bot = tg.bot_username()
+    if not bot:
+        raise tg.TelegramError("Kein Telegram-Bot eingerichtet (TELEGRAM_BOT_TOKEN fehlt).")
+    code = secrets.token_urlsafe(12)
+    with _lock:
+        now = time.time()
+        for c in [c for c, (_, exp) in _pending.items() if exp < now]:
+            _pending.pop(c, None)
+        _pending[code] = (int(user_id), now + LINK_MINUTES * 60)
+    return {"url": f"https://t.me/{bot}?start={code}", "bot": bot, "minutes": LINK_MINUTES}
+
+
+def check_link(conn: sqlite3.Connection, user_id: int) -> bool:
+    """Neue /start-Nachrichten lesen und alle passenden Codes verknüpfen; True = dieses Konto verbunden."""
+    ensure_schema(conn)
+    found = tg.find_start_codes()
+    with _lock:
+        now = time.time()
+        for code, chat_id in found.items():
+            hit = _pending.get(code)
+            if not hit or hit[1] < now or chat_id is None:
+                continue
+            _pending.pop(code, None)
+            conn.execute(
+                """INSERT INTO notify_telegram (user_id, chat_id, linked_at) VALUES (?, ?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, linked_at = excluded.linked_at""",
+                (hit[0], int(chat_id), _now()),
+            )
+            try:
+                tg.send(chat_id, "✅ Verbunden. Du bekommst hier Meldungen, sobald Swisslos ein Spiel deiner Strategien eröffnet.")
+            except tg.TelegramError:
+                pass
+    conn.commit()
+    return chat_of(conn, user_id) is not None
+
+
+def unlink(conn: sqlite3.Connection, user_id: int) -> None:
+    ensure_schema(conn)
+    conn.execute("DELETE FROM notify_telegram WHERE user_id = ?", (int(user_id),))
+    conn.commit()
+
+
+def send_test(conn: sqlite3.Connection, user_id: int) -> None:
+    chat = chat_of(conn, user_id)
+    if chat is None:
+        raise tg.TelegramError("Telegram ist für dein Konto noch nicht verbunden.")
+    tg.send(chat, "🔔 Testnachricht von Flashscore — die Benachrichtigung funktioniert.")
+
+
+# ── Abos ───────────────────────────────────────────────────────────────
+
+def subscriptions(conn: sqlite3.Connection, user_id: int) -> List[str]:
+    ensure_schema(conn)
+    return [r[0] for r in conn.execute(
+        "SELECT strategy_id FROM notify_subscriptions WHERE user_id = ? ORDER BY strategy_id", (int(user_id),)
+    )]
+
+
+def set_subscription(conn: sqlite3.Connection, user_id: int, strategy_id: str, on: bool) -> None:
+    ensure_schema(conn)
+    if on:
+        conn.execute(
+            "INSERT OR IGNORE INTO notify_subscriptions (user_id, strategy_id, created_at) VALUES (?, ?, ?)",
+            (int(user_id), str(strategy_id), _now()),
+        )
+    else:
+        conn.execute(
+            "DELETE FROM notify_subscriptions WHERE user_id = ? AND strategy_id = ?", (int(user_id), str(strategy_id))
+        )
+    conn.commit()
+
+
+# ── Versand ────────────────────────────────────────────────────────────
+
+def _fmt_time(value: Any) -> str:
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return str(value or "")
+    if t.tzinfo is None:
+        t = t.astimezone()
+    days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+    t = t.astimezone(TZ)
+    return f"{days[t.weekday()]} {t:%d.%m. %H:%M}"
+
+
+def _odds(v: Any) -> str:
+    return "—" if v is None else f"{float(v):.2f}".replace(".", ",")
+
+
+def message(row: Dict[str, Any]) -> str:
+    e = html.escape
+    our = (row["odds_opening"] if row["odds_type"] == "opening" else row["odds_closing"]) or row["odds_first"]
+    lines = [
+        f"🆕 <b>Swisslos eröffnet:</b> {e(row['home'] or '')} – {e(row['away'] or '')}",
+        f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
+        f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
+        f"Swisslos <b>{_odds(row['sl_odds'])}</b> (Strategie-Quote {_odds(our)})",
+    ]
+    if row.get("sporttip_page"):
+        lines.append(f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
+    return "\n".join(lines)
+
+
+def sl_odds_url(page: str) -> str:
+    from services.verification_service import SPORTTIP_URL
+
+    return f"{SPORTTIP_URL}/{page}"
+
+
+def due(conn: sqlite3.Connection, active_users: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
+    """Offene, noch nicht angepfiffene Treffer abonnierter Strategien mit Swisslos-Quote, noch nicht gemeldet."""
+    ensure_schema(conn)
+    sl_odds.ensure_schema(conn)
+    cases = " ".join(f"WHEN '{m}' THEN s.{col}" for m, col in sl_odds.MARKET_COL.items())
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in conn.execute(
+            f"""
+            SELECT ns.user_id, t.chat_id, v.strategy_id, v.strategy_name, v.game_id, v.market, v.date,
+                   v.country, v.league, v.home, v.away, v.odds_type, v.odds_first, v.odds_opening,
+                   v.odds_closing, s.sporttip_page, CASE v.market {cases} END AS sl_odds
+            FROM notify_subscriptions ns
+            JOIN notify_telegram t ON t.user_id = ns.user_id
+            JOIN verification_bets v ON v.strategy_id = ns.strategy_id AND v.settled_at IS NULL
+            JOIN swisslos_odds s ON s.game_id = v.game_id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM notify_sent x
+                WHERE x.user_id = ns.user_id AND x.strategy_id = v.strategy_id
+                  AND x.game_id = v.game_id AND x.market = v.market
+            )
+            ORDER BY v.date
+            """
+        )]
+    finally:
+        conn.row_factory = None
+    now = datetime.now(timezone.utc)
+    allowed = None if active_users is None else {int(u) for u in active_users}
+    out = []
+    for r in rows:
+        if r["sl_odds"] is None or (allowed is not None and int(r["user_id"]) not in allowed):
+            continue
+        try:
+            ko = datetime.fromisoformat(str(r["date"]).replace("Z", "+00:00"))
+            ko = ko if ko.tzinfo else ko.astimezone()
+        except (TypeError, ValueError):
+            continue
+        if ko > now:
+            out.append(r)
+    return out
+
+
+def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[str, int]:
+    """Fällige Meldungen verschicken (nach Swisslos-Lauf und Verifikations-Scan)."""
+    stats = {"due": 0, "sent": 0, "errors": 0}
+    if not tg.configured():
+        return stats
+    from services import accounts_service as acc
+
+    active = [u["id"] for u in acc.list_users() if not u["disabled"]]
+    rows = due(conn, active)
+    stats["due"] = len(rows)
+    for r in rows[:MAX_PER_RUN]:
+        try:
+            tg.send(r["chat_id"], message(r))
+        except tg.TelegramError as e:
+            stats["errors"] += 1
+            if stats["errors"] <= 3:
+                log(f"telegram: Senden fehlgeschlagen: {e}")
+            continue
+        conn.execute(
+            "INSERT OR IGNORE INTO notify_sent (user_id, strategy_id, game_id, market, sent_at) VALUES (?, ?, ?, ?, ?)",
+            (r["user_id"], r["strategy_id"], r["game_id"], r["market"], _now()),
+        )
+        conn.commit()
+        stats["sent"] += 1
+        time.sleep(0.1)
+    return stats

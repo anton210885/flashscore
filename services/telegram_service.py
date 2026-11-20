@@ -1,0 +1,84 @@
+"""Telegram-Bot: Nachrichten senden und Chats verknüpfen.
+
+Token kommt aus der .env (TELEGRAM_BOT_TOKEN) — nie ins Git, nie ins Log.
+Der Server ruft Telegram nur ausgehend auf (kein Webhook, kein offener Port).
+"""
+from __future__ import annotations
+
+import os
+import time
+from typing import Any, Dict, List, Optional
+
+import requests
+
+from config import config as _cfg  # noqa: F401  (lädt die .env)
+
+API = "https://api.telegram.org"
+_bot_cache: Dict[str, Any] = {}
+
+
+class TelegramError(Exception):
+    pass
+
+
+def token() -> Optional[str]:
+    return (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip() or None
+
+
+def configured() -> bool:
+    return token() is not None
+
+
+def _call(method: str, **params: Any) -> Any:
+    tok = token()
+    if not tok:
+        raise TelegramError("Kein Telegram-Bot eingerichtet (TELEGRAM_BOT_TOKEN fehlt).")
+    try:
+        r = requests.post(f"{API}/bot{tok}/{method}", json=params, timeout=15)
+        data = r.json()
+    except (requests.RequestException, ValueError) as e:
+        # Fehlertext ohne URL (enthält den Token)
+        raise TelegramError(f"Telegram nicht erreichbar ({type(e).__name__}).") from None
+    if not data.get("ok"):
+        raise TelegramError(str(data.get("description") or "Telegram-Fehler"))
+    return data.get("result")
+
+
+def bot_username() -> Optional[str]:
+    """@-Name des Bots (für den Verknüpfungs-Link), 1 h gecacht."""
+    tok = token()
+    if not tok:
+        return None
+    hit = _bot_cache.get(tok)
+    if hit and time.time() - hit[1] < 3600:
+        return hit[0]
+    name = (_call("getMe") or {}).get("username")
+    _bot_cache[tok] = (name, time.time())
+    return name
+
+
+def send(chat_id: Any, text: str) -> None:
+    _call(
+        "sendMessage",
+        chat_id=chat_id,
+        text=text,
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+    )
+
+
+def find_start_codes() -> Dict[str, Any]:
+    """Neue „/start <code>“-Nachrichten an den Bot: {code: chat_id}. Bestätigt die gelesenen Updates."""
+    updates: List[Dict[str, Any]] = _call("getUpdates", timeout=0, allowed_updates=["message"]) or []
+    found: Dict[str, Any] = {}
+    last = None
+    for u in updates:
+        last = u.get("update_id")
+        msg = u.get("message") or {}
+        text = str(msg.get("text") or "").strip()
+        chat = msg.get("chat") or {}
+        if text.startswith("/start ") and chat.get("type") == "private":
+            found[text.split(" ", 1)[1].strip()] = chat.get("id")
+    if last is not None:
+        _call("getUpdates", offset=int(last) + 1, timeout=0)
+    return found

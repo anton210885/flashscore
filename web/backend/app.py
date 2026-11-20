@@ -445,6 +445,85 @@ def verification(request: Request, strategy_id: Optional[str] = Query(None)):
     return rep
 
 
+def _notify_call(fn):
+    """notify_service-Aufruf mit eigener DB-Verbindung; Telegram-Fehler → 400 mit Text."""
+    from services import telegram_service as tg
+
+    conn = db_connect(os.path.join(ROOT, "data", "flashscore.db"))
+    try:
+        return fn(conn)
+    except tg.TelegramError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        conn.close()
+
+
+@app.get("/api/notify")
+def notify_status(request: Request):
+    """Telegram-Status des Kontos und abonnierte Strategien."""
+    from services import notify_service, telegram_service as tg
+
+    user = auth.current_user(request)
+    mine = {p.get("id") for p in presets_svc.visible_presets(user)}
+
+    def run(conn):
+        return {
+            "configured": tg.configured(),
+            "linked": notify_service.chat_of(conn, user["id"]) is not None,
+            "strategies": [s for s in notify_service.subscriptions(conn, user["id"]) if s in mine],
+            "own": sorted(s for s in mine if s),  # nur diese können eine Glocke haben
+        }
+
+    return _notify_call(run)
+
+
+@app.post("/api/notify/strategies/{strategy_id}")
+def notify_subscribe(strategy_id: str, request: Request, body: Dict[str, Any] = Body(...)):
+    """Glocke einer eigenen Strategie an/aus: {on: bool}."""
+    from services import notify_service
+
+    user = auth.current_user(request)
+    if strategy_id not in {p.get("id") for p in presets_svc.visible_presets(user)}:
+        raise HTTPException(status_code=404, detail="Strategie nicht gefunden.")
+    _notify_call(lambda conn: notify_service.set_subscription(conn, user["id"], strategy_id, bool(body.get("on"))))
+    return {"ok": True}
+
+
+@app.post("/api/notify/link")
+def notify_link(request: Request):
+    """Verknüpfungs-Link für den Telegram-Bot (15 Min gültig)."""
+    from services import notify_service
+
+    user = auth.current_user(request)
+    return _notify_call(lambda conn: notify_service.start_link(user["id"]))
+
+
+@app.post("/api/notify/link/check")
+def notify_link_check(request: Request):
+    from services import notify_service
+
+    user = auth.current_user(request)
+    return {"linked": _notify_call(lambda conn: notify_service.check_link(conn, user["id"]))}
+
+
+@app.delete("/api/notify/link")
+def notify_unlink(request: Request):
+    from services import notify_service
+
+    user = auth.current_user(request)
+    _notify_call(lambda conn: notify_service.unlink(conn, user["id"]))
+    return {"ok": True}
+
+
+@app.post("/api/notify/test")
+def notify_test(request: Request):
+    from services import notify_service
+
+    user = auth.current_user(request)
+    _notify_call(lambda conn: notify_service.send_test(conn, user["id"]))
+    return {"ok": True}
+
+
 @app.post("/api/verification/placed")
 def verification_placed(body: Dict[str, Any] = Body(...)):
     """Wette als bei Swisslos gesetzt markieren: {bet_id, odds, stake, note?}."""
