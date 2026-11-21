@@ -78,10 +78,23 @@ CREATE TABLE IF NOT EXISTS fetch_attempts (
 )
 """
 
+# Stichprobe pro Liga: hat sstats dort xG? (Ligen ohne xG in der laufenden Saison werden sonst nie nachgefragt)
+XG_PROBE_SQL = """
+CREATE TABLE IF NOT EXISTS xg_league_probe (
+    league_id INTEGER PRIMARY KEY,
+    has_xg INTEGER NOT NULL,
+    game_id INTEGER,
+    checked_at TEXT
+)
+"""
+XG_PROBE_DAYS = 7        # Liga ohne xG frühestens nach so vielen Tagen erneut prüfen
+XG_PROBE_PER_RUN = 3     # Stichproben pro Ergebnis-Lauf (alle 10 Min) — schont das API-Limit
+
 # Wartezeit in Minuten nach dem n-ten erfolglosen Versuch (letzter Wert gilt danach weiter)
 BACKOFF_MINUTES: Dict[str, List[int]] = {
     "result": [15, 15, 30, 60, 120, 360, 720, 1440],
-    "xg": [15, 30, 60, 120, 360, 720],
+    # sstats liefert xG oft erst Stunden bis Tage nach Spielende nach → über ~10 Tage weiter fragen
+    "xg": [30, 60, 180, 360, 720, 1440],
     "glicko": [30, 60, 120, 360, 720],
     "odds_close": [30, 60, 120, 240],
     "odds_open": [30, 60, 120, 240],
@@ -92,7 +105,7 @@ SWISSLOS_QUICK_INTERVAL = 15 * 60
 # Danach wird ein Spiel für diesen Job nicht mehr abgefragt (None = nur Zeitfenster begrenzt)
 MAX_TRIES: Dict[str, Optional[int]] = {
     "result": 12,
-    "xg": 8,
+    "xg": 14,  # 30+60+180+360+720 Min, danach täglich → nach ~10 Tagen aufgeben (Spiel bleibt, nur ohne xG)
     "glicko": 10,
     "odds_close": None,
     "odds_open": None,
@@ -195,7 +208,7 @@ class LivePipelineService:
         results_interval: int = 600,
         results_batch: int = 40,
         result_after_minutes: int = 150,
-        xg_lookback_days: int = 3,
+        xg_lookback_days: int = 14,
         tables_batch: int = 15,
         verify_interval: int = 3600,
         swisslos_interval: int = 3600,
@@ -249,6 +262,7 @@ class LivePipelineService:
         conn = self.db.get_connection()
         conn.execute(FETCH_ATTEMPTS_SQL)
         conn.execute(ODDS_FINAL_SQL)
+        conn.execute(XG_PROBE_SQL)
         conn.commit()
 
     def log(self, msg: str) -> None:
@@ -637,7 +651,12 @@ class LivePipelineService:
             else:
                 stats["not_finished"] += 1
 
-        # 2) Fertig, aber Match-xG fehlt noch — nur in Liga-Saisons, die überhaupt xG haben
+        # 2) Fertig, aber Match-xG fehlt noch — nur in Liga-Saisons, die überhaupt xG haben,
+        #    oder in Ligen, für die die Stichprobe xG bei sstats gefunden hat
+        try:
+            stats["xg_probed"] = self._probe_xg_leagues(conn)
+        except Exception as e:
+            self.log(f"results: xG-Stichprobe fehlgeschlagen: {e}")
         since = (datetime.now() - timedelta(days=self.xg_lookback_days)).strftime("%Y-%m-%d")
         due_sql, due_params = self._due_clause("g.id", "xg")
         try:
@@ -647,13 +666,16 @@ class LivePipelineService:
                     f"""
                     SELECT g.id FROM games g
                     WHERE substr(COALESCE(g.date, ''), 1, 10) >= ?
+                      AND g.home_ft_result IS NOT NULL
                       AND (g.calculated_xg_home IS NULL OR g.calculated_xg_away IS NULL)
-                      AND EXISTS (
+                      AND (EXISTS (
                         SELECT 1 FROM games s
                         WHERE s.league_id = g.league_id
                           AND s.season_year = g.season_year
                           AND s.calculated_xg_home IS NOT NULL
-                      )
+                      ) OR EXISTS (
+                        SELECT 1 FROM xg_league_probe p WHERE p.league_id = g.league_id AND p.has_xg = 1
+                      ))
                       AND {due_sql}
                     ORDER BY g.date DESC
                     LIMIT ?
@@ -708,11 +730,63 @@ class LivePipelineService:
         self.log(
             f"results: cleaned={stats['cleaned']} checked={stats['checked']} "
             f"promoted={stats['promoted']} not_finished={stats['not_finished']} "
-            f"xg={stats['xg_loaded']}/{stats['xg_checked']} "
+            f"xg={stats['xg_loaded']}/{stats['xg_checked']} xg_probe={stats.get('xg_probed', 0)} "
             f"tables={stats['tables_refreshed']} err={stats['errors']}"
         )
         self._jobs["results"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
         return stats
+
+    def _probe_xg_leagues(self, conn) -> int:
+        """Ligen ohne xG in der laufenden Saison stichprobenartig bei sstats prüfen.
+
+        Ein Spiel, das 2–14 Tage zurückliegt (xG kommt bei sstats oft verspätet). Hat es xG, wird es
+        gespeichert und die Liga als „hat xG“ markiert — dann holt der normale xG-Nachlauf den Rest.
+        """
+        lo = (datetime.now() - timedelta(days=14)).strftime("%Y-%m-%d")
+        hi = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+        recheck = (datetime.now() - timedelta(days=XG_PROBE_DAYS)).isoformat(timespec="seconds")
+        rows = conn.execute(
+            """
+            SELECT g.league_id, MAX(g.id) FROM games g
+            WHERE substr(COALESCE(g.date, ''), 1, 10) BETWEEN ? AND ?
+              AND g.home_ft_result IS NOT NULL AND g.calculated_xg_home IS NULL
+              AND g.league_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM games s WHERE s.league_id = g.league_id
+                              AND s.season_year = g.season_year AND s.calculated_xg_home IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM xg_league_probe p WHERE p.league_id = g.league_id
+                              AND (p.has_xg = 1 OR p.checked_at > ?))
+            GROUP BY g.league_id
+            ORDER BY COUNT(*) DESC
+            LIMIT ?
+            """,
+            (lo, hi, recheck, XG_PROBE_PER_RUN),
+        ).fetchall()
+        done = 0
+        for lid, gid in rows:
+            self._sleep_api()
+            try:
+                home_xg, away_xg = self._extract_match_xg(self.client.get_game(int(gid)))
+            except Exception as e:
+                if "429" in str(e):
+                    break
+                continue
+            has = home_xg is not None and away_xg is not None
+            if has:
+                conn.execute(
+                    "UPDATE games SET calculated_xg_home = ?, calculated_xg_away = ?, updated_at = ? WHERE id = ?",
+                    (home_xg, away_xg, datetime.now().isoformat(), int(gid)),
+                )
+            conn.execute(
+                """INSERT INTO xg_league_probe (league_id, has_xg, game_id, checked_at) VALUES (?, ?, ?, ?)
+                   ON CONFLICT(league_id) DO UPDATE SET has_xg = excluded.has_xg, game_id = excluded.game_id,
+                   checked_at = excluded.checked_at""",
+                (int(lid), int(has), int(gid), datetime.now().isoformat(timespec="seconds")),
+            )
+            conn.commit()
+            done += 1
+            if has:
+                self.log(f"results: xG-Stichprobe Liga {lid}: sstats hat xG — wird nachgeladen")
+        return done
 
     def _refresh_tables(self) -> int:
         """Form2 für Liga-Saisons neu berechnen, deren Spiele neuer sind als ihre Form2-Werte.

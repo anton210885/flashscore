@@ -17,7 +17,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -60,28 +60,47 @@ def _sleep_on_error(e: Exception) -> None:
         time.sleep(30)
 
 
-def backfill_xg(conn, client, delay: float, limit: int = 0) -> set:
-    """Match-xG für beendete Spiele ohne xG in Liga-Saisons, die sonst xG haben."""
+def backfill_xg(conn, client, delay: float, limit: int = 0, since: str = "", retry_days: int = 0,
+                skip_after: int = 0) -> set:
+    """Match-xG für beendete Spiele ohne xG in Liga-Saisons, die sonst xG haben.
+
+    since:      nur Spiele ab diesem Datum (JJJJ-MM-TT).
+    retry_days: Spiele, die vor mehr als so vielen Tagen erfolglos versucht wurden, nochmals fragen
+                (sstats liefert xG oft verspätet nach). 0 = jedes Spiel nur einmal.
+    skip_after: so viele leere Antworten nacheinander in einer Liga-Saison → Rest dieser Saison
+                überspringen (sstats hat dort offenbar kein xG). 0 = nie überspringen.
+    """
+    from services.live_pipeline_service import XG_PROBE_SQL
+
+    conn.execute(XG_PROBE_SQL)
+    retry_before = (datetime.now() - timedelta(days=retry_days)).isoformat(timespec="seconds") if retry_days else ""
     ids = [(int(r[0]), r[1], r[2]) for r in conn.execute(
         """
         SELECT g.id, g.league_id, g.season_year FROM games g
         WHERE (g.calculated_xg_home IS NULL OR g.calculated_xg_away IS NULL)
           AND g.home_ft_result IS NOT NULL
           AND g.date <= strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')
-          AND EXISTS (
+          AND substr(COALESCE(g.date, ''), 1, 10) >= ?
+          AND (EXISTS (
             SELECT 1 FROM games s
             WHERE s.league_id = g.league_id AND s.season_year = g.season_year
               AND s.calculated_xg_home IS NOT NULL
-          )
-          AND NOT EXISTS (SELECT 1 FROM fetch_attempts f WHERE f.game_id = g.id AND f.job = 'backfill_xg')
+          ) OR EXISTS (SELECT 1 FROM xg_league_probe p WHERE p.league_id = g.league_id AND p.has_xg = 1))
+          AND NOT EXISTS (SELECT 1 FROM fetch_attempts f WHERE f.game_id = g.id AND f.job = 'backfill_xg'
+                          AND (? = '' OR f.last_try >= ?))
         ORDER BY g.date DESC
-        """
+        """,
+        (since or "", retry_before, retry_before),
     )][: limit or None]
     print(f"xG: {len(ids)} Spiele", flush=True)
     touched: set = set()
-    ok = errors = 0
+    ok = errors = skipped = 0
+    empty_streak: dict = {}
     _write_status(phase="xg", done=0, total=len(ids), new=0, errors=0)
     for i, (gid, lid, yr) in enumerate(ids, start=1):
+        if skip_after and empty_streak.get((lid, yr), 0) >= skip_after:
+            skipped += 1
+            continue
         try:
             home, away = LivePipelineService._extract_match_xg(client.get_game(gid))
             if home is not None and away is not None:
@@ -91,8 +110,11 @@ def backfill_xg(conn, client, delay: float, limit: int = 0) -> set:
                 )
                 conn.commit()
                 ok += 1
+                empty_streak[(lid, yr)] = 0
                 if lid is not None and yr is not None:
                     touched.add((int(lid), int(yr)))
+            else:
+                empty_streak[(lid, yr)] = empty_streak.get((lid, yr), 0) + 1
             _mark(conn, gid, "backfill_xg")
         except Exception as e:
             errors += 1
@@ -101,7 +123,9 @@ def backfill_xg(conn, client, delay: float, limit: int = 0) -> set:
         if i % 5 == 0 or i == len(ids):
             _write_status(done=i, new=ok, errors=errors)
         if i % 100 == 0 or i == len(ids):
-            print(f"xG [{i}/{len(ids)}] neu={ok} fehler={errors} saisons={len(touched)}", flush=True)
+            print(f"xG [{i}/{len(ids)}] neu={ok} fehler={errors} übersprungen={skipped} saisons={len(touched)}",
+                  flush=True)
+    print(f"xG fertig: neu={ok} fehler={errors} übersprungen={skipped} saisons={len(touched)}", flush=True)
     return touched
 
 
@@ -139,6 +163,11 @@ def main() -> int:
     p.add_argument("--delay", type=float, default=0.6)
     p.add_argument("--only", choices=["xg", "glicko"], default=None)
     p.add_argument("--limit", type=int, default=0, help="nur die ersten N Spiele je Teil (Test)")
+    p.add_argument("--since", default="", help="xG: nur Spiele ab diesem Datum (JJJJ-MM-TT)")
+    p.add_argument("--retry-days", type=int, default=0,
+                   help="xG: Spiele, deren letzter Versuch älter als N Tage ist, nochmals fragen")
+    p.add_argument("--skip-after", type=int, default=0,
+                   help="xG: nach N leeren Antworten nacheinander den Rest der Liga-Saison überspringen")
     args = p.parse_args()
 
     db = DatabaseManager(args.db)
@@ -161,7 +190,8 @@ def main() -> int:
 
 def _run(conn, db, client, args) -> None:
     if args.only in (None, "xg"):
-        touched = backfill_xg(conn, client, args.delay, args.limit)
+        touched = backfill_xg(conn, client, args.delay, args.limit, since=args.since,
+                              retry_days=args.retry_days, skip_after=args.skip_after)
         _write_status(phase="form2", done=0, total=len(touched))
         for i, (lid, yr) in enumerate(sorted(touched), start=1):
             recompute_league_season(conn, lid, yr)
