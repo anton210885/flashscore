@@ -2157,3 +2157,5 @@ code {
 .notify-code{font-size:1rem;letter-spacing:.12em;padding:.1rem .4rem;border-radius:4px;background:rgba(61,156,253,.15);user-select:all}
 .notify-allhits{font-size:.85rem;white-space:nowrap;cursor:pointer}
 .notify-bell--on{opacity:1}
+
+.prog-range{color:var(--muted);font-size:.78rem}

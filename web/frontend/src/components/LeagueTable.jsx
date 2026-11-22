@@ -16,6 +16,29 @@ function streakCell(v) {
   return <span className={cls}>{n}</span>
 }
 
+function progCell(row, m) {
+  const p = row[`prog${m}`]
+  if (p == null) return <span className="badge empty">—</span>
+  const tip = [
+    `Prognose Over ${label(m)}: ${p.toFixed(1)} %`,
+    `90-%-Bereich: ${row[`prog${m}_lo`]} – ${row[`prog${m}_hi`]} %`,
+    `Quote-Teil (Saison + Vorjahre gewichtet): ${row[`prog${m}_emp`] ?? '—'} %`,
+    `Modell-Teil (λ ${row.fc_lambda ?? '—'} Tore${row.fc_xg ? ', mit xG' : ''}, ${
+      row.fc_disp > 1.05 ? `Streuung ${row.fc_disp} → neg. Binomial` : 'Poisson'
+    }): ${row[`prog${m}_mod`] ?? '—'} %`,
+    `Spiele aktuelle Saison: ${row.fc_n ?? 0}`,
+  ].join('\n')
+  return (
+    <span title={tip}>
+      <strong>{p.toFixed(1)}%</strong>
+      <span className="prog-range">
+        {' '}
+        {Math.round(row[`prog${m}_lo`])}–{Math.round(row[`prog${m}_hi`])}
+      </span>
+    </span>
+  )
+}
+
 export default function LeagueTable({
   leagues,
   years,
@@ -32,6 +55,7 @@ export default function LeagueTable({
   const streakKey = metric === '35' ? 'streak35_2026' : metric === '45' ? 'streak45_2026' : 'streak25_2026'
   const avgKey = metric === '35' ? 'avg_over35' : metric === '45' ? 'avg_over45' : 'avg_over25'
   const diffKey = metric === '35' ? 'diff_over35' : metric === '45' ? 'diff_over45' : 'diff_over25'
+  const m = metric === '35' ? '35' : metric === '45' ? '45' : '25'
   const yearsRev = [...(years || [])].reverse()
 
   const filtered = useMemo(() => {
@@ -105,6 +129,13 @@ export default function LeagueTable({
               <th className="num" onClick={() => toggleSort(`last10_${prefix}_2026`)}>L10</th>
               <th className="num" onClick={() => toggleSort(avgKey)}>Avg</th>
               <th className="num" onClick={() => toggleSort(diffKey)}>Diff</th>
+              <th
+                className="num"
+                onClick={() => toggleSort(`prog${m}`)}
+                title="Prognose: Saisonquote mit Vorjahren gewichtet + Tor-Modell (xG, Poisson/neg. Binomial), dazu 90-%-Bereich. Maus auf den Wert für Details."
+              >
+                Prognose
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -138,6 +169,7 @@ export default function LeagueTable({
                   <td className="num">{row[`last10_${prefix}_2026`] ?? '0.0%'}</td>
                   <td className="num">{row[avgKey] ?? 'N/A'}</td>
                   <td className="num">{fmtDiff(row[diffKey])}</td>
+                  <td className="num">{progCell(row, m)}</td>
                 </tr>
               )
             })}

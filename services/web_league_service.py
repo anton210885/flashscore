@@ -5,6 +5,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from services import league_forecast
 from services.match_status import SQL_FILTER_STILL_PENDING
 from services.european_competition_service import (
     EURO_COMPETITIONS,
@@ -183,7 +184,7 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     # Nur wirklich beendete Spiele (kein Live 0:0) — neueste zuerst
     games = conn.execute(
         """
-        SELECT home_ft_result, away_ft_result
+        SELECT home_ft_result, away_ft_result, calculated_xg_home, calculated_xg_away
         FROM games
         WHERE league_id=? AND season_year=?
           AND home_ft_result IS NOT NULL AND away_ft_result IS NOT NULL
@@ -199,11 +200,14 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     ).fetchall()
     total_all = len(games)
     totals = []
+    xg_totals: List[Optional[float]] = []
     for g in games:
         h, a = g["home_ft_result"], g["away_ft_result"]
         if h is None or a is None:
             continue
         totals.append(float(h) + float(a))
+        xh, xa = g["calculated_xg_home"], g["calculated_xg_away"]
+        xg_totals.append(float(xh) + float(xa) if xh is not None and xa is not None else None)
     n = len(totals)
 
     def over_line(line: float) -> Dict[str, Any]:
@@ -229,6 +233,8 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
         "total": int(total_all or 0),
         "total_finished": n,
         "n": n,
+        "_totals": totals,
+        "_xg": xg_totals,
     }
     for line in (2.5, 3.5, 4.5):
         out.update(over_line(line))
@@ -271,9 +277,16 @@ def enrich_league(
         hist_vals_25: List[float] = []
         hist_vals_35: List[float] = []
         hist_vals_45: List[float] = []
+        cur_totals: List[float] = []
+        cur_xg: List[Optional[float]] = []
+        hist_totals: List[List[float]] = []
 
         for y in years:
             st = league_year_stats(conn, lid, int(y))
+            if y == CURRENT_YEAR:
+                cur_totals, cur_xg = st.get("_totals") or [], st.get("_xg") or []
+            elif int(y) < int(CURRENT_YEAR) and st.get("_totals"):
+                hist_totals.append(st["_totals"])
             row[f"games_{y}"] = st.get("total", 0)
             for key in (
                 "over25",
@@ -314,6 +327,7 @@ def enrich_league(
         avg_and_diff(hist_vals_25, "over25_2026")
         avg_and_diff(hist_vals_35, "over35_2026")
         avg_and_diff(hist_vals_45, "over45_2026")
+        row.update(league_forecast.forecast(cur_totals, cur_xg, hist_totals))
         return row
     finally:
         if own_conn and conn is not None:
