@@ -34,6 +34,19 @@ CREATE TABLE IF NOT EXISTS notify_subscriptions (
     created_at TEXT,
     PRIMARY KEY (user_id, strategy_id)
 );
+CREATE TABLE IF NOT EXISTS notify_prefs (
+    user_id INTEGER PRIMARY KEY,
+    all_hits INTEGER NOT NULL DEFAULT 0,   -- 1 = auch Treffer ohne Swisslos-Quote melden
+    all_since TEXT                         -- erst Treffer ab diesem Zeitpunkt (sonst Flut beim Einschalten)
+);
+CREATE TABLE IF NOT EXISTS notify_sent_hits (
+    user_id INTEGER NOT NULL,
+    strategy_id TEXT NOT NULL,
+    game_id INTEGER NOT NULL,
+    market TEXT NOT NULL,
+    sent_at TEXT,
+    PRIMARY KEY (user_id, strategy_id, game_id, market)
+);
 CREATE TABLE IF NOT EXISTS notify_link_codes (
     code TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -159,6 +172,25 @@ def set_subscription(conn: sqlite3.Connection, user_id: int, strategy_id: str, o
     conn.commit()
 
 
+def prefs(conn: sqlite3.Connection, user_id: int) -> Dict[str, Any]:
+    ensure_schema(conn)
+    row = conn.execute("SELECT all_hits, all_since FROM notify_prefs WHERE user_id = ?", (int(user_id),)).fetchone()
+    return {"all_hits": bool(row and row[0]), "all_since": row[1] if row else None}
+
+
+def set_all_hits(conn: sqlite3.Connection, user_id: int, on: bool) -> None:
+    """Auch Treffer ohne Swisslos melden. Beim Einschalten zählen nur Treffer ab jetzt."""
+    ensure_schema(conn)
+    since = datetime.now().isoformat(timespec="seconds") if on else None
+    conn.execute(
+        """INSERT INTO notify_prefs (user_id, all_hits, all_since) VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET all_hits = excluded.all_hits,
+           all_since = CASE WHEN excluded.all_hits = 1 THEN excluded.all_since ELSE notify_prefs.all_since END""",
+        (int(user_id), int(bool(on)), since),
+    )
+    conn.commit()
+
+
 # ── Versand ────────────────────────────────────────────────────────────
 
 def _fmt_time(value: Any) -> str:
@@ -189,6 +221,70 @@ def message(row: Dict[str, Any]) -> str:
     if row.get("sporttip_page"):
         lines.append(f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
     return "\n".join(lines)
+
+
+def hit_message(row: Dict[str, Any]) -> str:
+    """Neuer Strategie-Treffer (Spiel ist nicht oder noch nicht bei Swisslos eröffnet)."""
+    e = html.escape
+    our = (row["odds_opening"] if row["odds_type"] == "opening" else row["odds_closing"]) or row["odds_first"]
+    lines = [
+        f"🎯 <b>Neuer Treffer:</b> {e(row['home'] or '')} – {e(row['away'] or '')}",
+        f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
+        f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
+        f"Quote <b>{_odds(our)}</b> ({'Opening' if row['odds_type'] == 'opening' else 'Closing'}, Marktquote)",
+        "Swisslos: noch keine Quote" if row.get("in_swisslos") else "Swisslos: Liga nicht im Angebot",
+    ]
+    return "\n".join(lines)
+
+
+def due_hits(conn: sqlite3.Connection, active_users: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
+    """Neue offene Treffer abonnierter Strategien ohne Swisslos-Quote (für Konten mit „alle Treffer“)."""
+    from services import swisslos_service
+
+    ensure_schema(conn)
+    if not conn.execute("SELECT 1 FROM notify_prefs WHERE all_hits = 1 LIMIT 1").fetchone():
+        return []
+    sl_odds.ensure_schema(conn)
+    cases = " ".join(f"WHEN '{m}' THEN s.{col}" for m, col in sl_odds.MARKET_COL.items())
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in conn.execute(
+            f"""
+            SELECT ns.user_id, t.chat_id, v.strategy_id, v.strategy_name, v.game_id, v.market, v.date,
+                   v.country, v.league, v.home, v.away, v.odds_type, v.odds_first, v.odds_opening,
+                   v.odds_closing, u.league_id
+            FROM notify_subscriptions ns
+            JOIN notify_telegram t ON t.user_id = ns.user_id
+            JOIN notify_prefs pr ON pr.user_id = ns.user_id AND pr.all_hits = 1
+            JOIN verification_bets v ON v.strategy_id = ns.strategy_id AND v.settled_at IS NULL
+                 AND COALESCE(v.still_matches, 1) = 1 AND v.first_seen_at >= pr.all_since
+            LEFT JOIN upcoming_games u ON u.id = v.game_id
+            LEFT JOIN swisslos_odds s ON s.game_id = v.game_id
+            WHERE (s.game_id IS NULL OR (CASE v.market {cases} END) IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM notify_sent_hits x WHERE x.user_id = ns.user_id
+                    AND x.strategy_id = v.strategy_id AND x.game_id = v.game_id AND x.market = v.market)
+              AND NOT EXISTS (SELECT 1 FROM notify_sent x WHERE x.user_id = ns.user_id
+                    AND x.strategy_id = v.strategy_id AND x.game_id = v.game_id AND x.market = v.market)
+            ORDER BY v.date
+            """
+        )]
+    finally:
+        conn.row_factory = None
+    now = datetime.now(timezone.utc)
+    allowed = None if active_users is None else {int(u) for u in active_users}
+    out = []
+    for r in rows:
+        if allowed is not None and int(r["user_id"]) not in allowed:
+            continue
+        try:
+            ko = datetime.fromisoformat(str(r["date"]).replace("Z", "+00:00"))
+            ko = ko if ko.tzinfo else ko.astimezone()
+        except (TypeError, ValueError):
+            continue
+        if ko > now:
+            r["in_swisslos"] = bool(r.get("league_id") is not None and swisslos_service.is_swisslos(r["league_id"]))
+            out.append(r)
+    return out
 
 
 def sl_odds_url(page: str) -> str:
@@ -285,18 +381,20 @@ def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[st
     from services import accounts_service as acc
 
     active = [u["id"] for u in acc.list_users() if not u["disabled"]]
-    rows = due(conn, active)
-    stats["due"] = len(rows)
-    for r in rows[:MAX_PER_RUN]:
+    # Swisslos zuerst: ein Spiel mit Swisslos-Quote braucht keine zusätzliche „Neuer Treffer“-Meldung
+    jobs = [(r, message(r), "notify_sent") for r in due(conn, active)]
+    jobs += [(r, hit_message(r), "notify_sent_hits") for r in due_hits(conn, active)]
+    stats["due"] = len(jobs)
+    for r, text, table in jobs[:MAX_PER_RUN]:
         try:
-            tg.send(r["chat_id"], message(r))
+            tg.send(r["chat_id"], text)
         except tg.TelegramError as e:
             stats["errors"] += 1
             if stats["errors"] <= 3:
                 log(f"telegram: Senden fehlgeschlagen: {e}")
             continue
         conn.execute(
-            "INSERT OR IGNORE INTO notify_sent (user_id, strategy_id, game_id, market, sent_at) VALUES (?, ?, ?, ?, ?)",
+            f"INSERT OR IGNORE INTO {table} (user_id, strategy_id, game_id, market, sent_at) VALUES (?, ?, ?, ?, ?)",
             (r["user_id"], r["strategy_id"], r["game_id"], r["market"], _now()),
         )
         conn.commit()

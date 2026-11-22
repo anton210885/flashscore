@@ -157,6 +157,7 @@ export const api = {
   notifyLinkCheck: () => post('/api/notify/link/check', {}),
   notifyUnlink: () => del('/api/notify/link'),
   notifyTest: () => post('/api/notify/test', {}),
+  notifyPrefs: (allHits) => post('/api/notify/prefs', { all_hits: allHits }),
   verificationScan: () => post('/api/verification/scan', {}),
   verificationPlaced: (body) => post('/api/verification/placed', body),
   verificationUnplaced: (betId) => del(`/api/verification/placed/${betId}`),

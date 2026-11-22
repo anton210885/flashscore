@@ -92,6 +92,11 @@ export function TelegramBox({ notify }) {
         )
     })
   const test = () => run(api.notifyTest(), () => setInfo('Testnachricht gesendet.'))
+  const setAllHits = (on) =>
+    run(api.notifyPrefs(on), () => {
+      setInfo(on ? 'Ab jetzt kommen auch neue Treffer ohne Swisslos.' : 'Nur noch Swisslos-Meldungen.')
+      load()
+    })
   const unlink = () => run(api.notifyUnlink(), () => load())
 
   const n = state.strategies.length
@@ -105,6 +110,13 @@ export function TelegramBox({ notify }) {
             {' '}
             · {n ? `${n} Strategie${n === 1 ? '' : 'n'} mit Glocke 🔔` : 'Glocke 🔕 bei einer Strategie anklicken'}
           </span>{' '}
+          <label
+            className="notify-allhits"
+            title="Aus: nur Meldung, wenn Swisslos ein Spiel mit Quote eröffnet. An: zusätzlich jeder neue Treffer deiner 🔔-Strategien, auch in Ligen ohne Swisslos."
+          >
+            <input type="checkbox" checked={!!state.all_hits} disabled={busy} onChange={(e) => setAllHits(e.target.checked)} />{' '}
+            auch Treffer ohne Swisslos
+          </label>{' '}
           <button type="button" className="nav-btn nav-btn--muted" disabled={busy} onClick={test}>
             Testnachricht
           </button>{' '}

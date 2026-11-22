@@ -472,9 +472,20 @@ def notify_status(request: Request):
             "linked": notify_service.chat_of(conn, user["id"]) is not None,
             "strategies": [s for s in notify_service.subscriptions(conn, user["id"]) if s in mine],
             "own": sorted(s for s in mine if s),  # nur diese können eine Glocke haben
+            "all_hits": notify_service.prefs(conn, user["id"])["all_hits"],
         }
 
     return _notify_call(run)
+
+
+@app.post("/api/notify/prefs")
+def notify_prefs(request: Request, body: Dict[str, Any] = Body(...)):
+    """{all_hits: bool} — auch Strategie-Treffer ohne Swisslos-Quote melden."""
+    from services import notify_service
+
+    user = auth.current_user(request)
+    _notify_call(lambda conn: notify_service.set_all_hits(conn, user["id"], bool(body.get("all_hits"))))
+    return {"ok": True}
 
 
 @app.post("/api/notify/strategies/{strategy_id}")
