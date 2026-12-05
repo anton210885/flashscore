@@ -31,7 +31,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--enrich-interval", type=int, default=600, help="Sekunden (xG/Glicko)")
     p.add_argument("--api-delay", type=float, default=0.55)
     p.add_argument("--enrich-lookback-days", type=int, default=5)
-    p.add_argument("--odds-horizon-hours", type=int, default=48)
+    p.add_argument("--odds-horizon-hours", type=int, default=96)
     p.add_argument("--enrich-batch", type=int, default=40)
     p.add_argument("--odds-batch", type=int, default=35)
     p.add_argument(
@@ -80,6 +80,7 @@ def main() -> int:
         pipe.running = True
         pipe.started_at = __import__("datetime").datetime.now().isoformat(timespec="seconds")
         pipe.job_sync()
+        pipe.job_ahead()
         pipe.job_results()
         pipe.job_odds()
         pipe.job_enrich()

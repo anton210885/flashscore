@@ -199,7 +199,7 @@ class LivePipelineService:
         enrich_interval: int = 600,
         api_delay: float = 0.55,
         enrich_lookback_days: int = 5,
-        odds_horizon_hours: int = 48,
+        odds_horizon_hours: int = 96,
         enrich_batch: int = 40,
         odds_batch: int = 35,
         catchup_interval: int = 600,
@@ -212,6 +212,8 @@ class LivePipelineService:
         tables_batch: int = 15,
         verify_interval: int = 3600,
         swisslos_interval: int = 3600,
+        ahead_days: int = 3,
+        ahead_interval: int = 3600,
         odds_refresh_hours: int = 2,
         odds_refresh_batch: int = 60,
         odds_final_batch: int = 40,
@@ -238,6 +240,9 @@ class LivePipelineService:
         self.xg_lookback_days = max(1, int(xg_lookback_days))
         self.tables_batch = max(1, int(tables_batch))
         self.verify_interval = max(600, int(verify_interval))
+        # Spiele der nächsten Tage (Today-Liste reicht nur bis Mitternacht); 0 = aus
+        self.ahead_days = max(0, int(ahead_days))
+        self.ahead_interval = max(900, int(ahead_interval))
         # 0 = Swisslos-Quoten nicht abholen
         self.swisslos_interval = 0 if not swisslos_interval else max(900, int(swisslos_interval))
         self._swisslos_thread: Optional[threading.Thread] = None
@@ -252,6 +257,7 @@ class LivePipelineService:
         self._catchup_idx = 0
         self._jobs: Dict[str, Dict[str, Any]] = {
             "sync": {},
+            "ahead": {},
             "results": {},
             "odds": {},
             "enrich": {},
@@ -326,6 +332,7 @@ class LivePipelineService:
             "updated_at": _now_iso(),
             "intervals": {
                 "sync_s": self.sync_interval,
+                "ahead_s": self.ahead_interval,
                 "results_s": self.results_interval,
                 "odds_s": self.odds_interval,
                 "enrich_s": self.enrich_interval,
@@ -518,6 +525,67 @@ class LivePipelineService:
             f"err={stats['errors']}"
         )
         self._jobs["sync"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
+        return stats
+
+    # ── Job 1b: Spiele der nächsten Tage ──────────────────────────────
+
+    def job_ahead(self) -> Dict[str, Any]:
+        """Spiele von morgen bis in `ahead_days` Tagen nach upcoming_games holen.
+
+        Die Today-Liste kennt nur heute — ohne diesen Job findet die Verifikation Treffer
+        erst am Spieltag, wenn die Opening-Quote oft schon gefallen ist.
+        """
+        stats: Dict[str, Any] = {"days": self.ahead_days, "api": 0, "upcoming_upsert": 0,
+                                 "skipped_league": 0, "errors": 0}
+        if not self.ahead_days:
+            return stats
+        conn = self.db.get_connection()
+        tracked = set() if self.all_leagues else tracked_league_ids(conn, scoped=False)
+        today = datetime.now().date()
+        # To ist exklusiv: From=morgen, To=heute+ahead_days+1 → ahead_days Tage
+        params: Dict[str, Any] = {
+            "From": (today + timedelta(days=1)).isoformat(),
+            "To": (today + timedelta(days=self.ahead_days + 1)).isoformat(),
+        }
+        try:
+            from config import config as cfg
+
+            params["TimeZone"] = cfg.timezone_offset()
+        except Exception:
+            pass
+        try:
+            raw = self.client.get_games(params) or []
+        except Exception as e:
+            self.log(f"ahead: API-Fehler: {e}")
+            stats["errors"] += 1
+            self._jobs["ahead"] = {"last_run": _now_iso(), "ok": False, "stats": stats, "error": str(e)}
+            return stats
+
+        stats["api"] = len(raw)
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            lid = _league_id_from_item(item)
+            if tracked and lid is not None and lid not in tracked:
+                stats["skipped_league"] += 1
+                continue
+            if _is_finished(item.get("status"), item.get("statusName") or item.get("status_name")):
+                continue
+            try:
+                if self.db.save_upcoming_game(item):
+                    stats["upcoming_upsert"] += 1
+                else:
+                    stats["errors"] += 1
+            except Exception as e:
+                stats["errors"] += 1
+                if stats["errors"] <= 5:
+                    self.log(f"ahead: Fehler Spiel {item.get('id')}: {e}")
+
+        self.log(
+            f"ahead: {params['From']}..{params['To']} api={stats['api']} "
+            f"upcoming+={stats['upcoming_upsert']} skip_league={stats['skipped_league']} err={stats['errors']}"
+        )
+        self._jobs["ahead"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
         return stats
 
     # ── Job 2: Endergebnis + Match-xG, danach Tabellen ────────────────
@@ -1323,6 +1391,7 @@ class LivePipelineService:
             f"delay={self.api_delay}s all_leagues={self.all_leagues}"
         )
         next_sync = 0.0
+        next_ahead = 0.0
         next_results = 0.0
         next_odds = 0.0
         next_enrich = 0.0
@@ -1340,6 +1409,10 @@ class LivePipelineService:
                     if now >= next_sync:
                         self.job_sync()
                         next_sync = time.time() + self.sync_interval
+                        self._write_status()
+                    if self.ahead_days and now >= next_ahead:
+                        self.job_ahead()
+                        next_ahead = time.time() + self.ahead_interval
                         self._write_status()
                     if now >= next_results:
                         self.job_results()

@@ -202,7 +202,15 @@ def _fmt_time(value: Any) -> str:
         t = t.astimezone()
     days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
     t = t.astimezone(TZ)
-    return f"{days[t.weekday()]} {t:%d.%m. %H:%M}"
+    ahead = (t.date() - datetime.now(TZ).date()).days
+    when = "heute" if ahead <= 0 else "morgen" if ahead == 1 else f"in {ahead} Tagen"
+    return f"{days[t.weekday()]} {t:%d.%m. %H:%M} ({when})"
+
+
+def _copy_line(row: Dict[str, Any]) -> str:
+    """Teamnamen als Code — in Telegram kopiert ein Antippen sie (für die Suche beim Buchmacher)."""
+    teams = " ".join(str(row.get(k) or "") for k in ("home", "away")).strip()
+    return f"🔎 <code>{html.escape(teams)}</code>"
 
 
 def _odds(v: Any) -> str:
@@ -217,6 +225,7 @@ def message(row: Dict[str, Any]) -> str:
         f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
         f"Swisslos <b>{_odds(row['sl_odds'])}</b> (Strategie-Quote {_odds(our)})",
+        _copy_line(row),
     ]
     if row.get("sporttip_page"):
         lines.append(f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
@@ -233,6 +242,7 @@ def hit_message(row: Dict[str, Any]) -> str:
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
         f"Quote <b>{_odds(our)}</b> ({'Opening' if row['odds_type'] == 'opening' else 'Closing'}, Marktquote)",
         "Swisslos: noch keine Quote" if row.get("in_swisslos") else "Swisslos: Liga nicht im Angebot",
+        _copy_line(row),
     ]
     return "\n".join(lines)
 
