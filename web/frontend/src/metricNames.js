@@ -81,7 +81,38 @@ export const METRIC_NAMES = {
   power_diff_venue: 'Power Home − Away (Venue)',
   tempo_home_venue: 'Tempo Home (Heimspiele) xG + xGA',
   tempo_away_venue: 'Tempo Away (Auswärtsspiele) xG + xGA',
+  // Zusatz-Parameter (aus Spielen vor dem Spiel, gleiche Liga + Saison)
+  sot_tempo: 'SoT-Tempo (Torschüsse aufs Tor beider Teams)',
+  xg_per_goal_home: 'xG pro Tor Home',
+  xg_per_goal_away: 'xG pro Tor Away',
+  xg_per_goal_sum: 'xG pro Tor Home + Away',
+  finishing_home: 'Finishing-Glück Home (Tore − xG)',
+  finishing_away: 'Finishing-Glück Away (Tore − xG)',
+  finishing_sum: 'Finishing-Glück Home + Away',
+  finishing_diff: 'Finishing-Glück Home − Away',
+  defluck_home: 'Abwehr-Glück Home (Gegentore − xGA)',
+  defluck_away: 'Abwehr-Glück Away (Gegentore − xGA)',
+  defluck_sum: 'Abwehr-Glück Home + Away',
+  trend5_home: 'Trend letzte 5 Home (xG − xGA vs. Saison)',
+  trend5_away: 'Trend letzte 5 Away (xG − xGA vs. Saison)',
+  trend5_diff: 'Trend letzte 5 Home − Away',
+  rest_home: 'Ruhetage Home',
+  rest_away: 'Ruhetage Away',
+  rest_diff: 'Ruhetage Home − Away',
+  team_over_rate: 'Over-2,5-Anteil der Teams (Saison)',
+  team_draw_rate: 'Remis-Anteil der Teams (Saison)',
 }
+
+/** Zusatz-Parameter als Auswahl-Einträge (Vergleich, Percentile, Grafik) */
+export const TEAM_FEATURE_KEYS = [
+  'sot_tempo',
+  'xg_per_goal_home', 'xg_per_goal_away', 'xg_per_goal_sum',
+  'finishing_home', 'finishing_away', 'finishing_sum', 'finishing_diff',
+  'defluck_home', 'defluck_away', 'defluck_sum',
+  'trend5_home', 'trend5_away', 'trend5_diff',
+  'rest_home', 'rest_away', 'rest_diff',
+  'team_over_rate', 'team_draw_rate',
+]
 
 export function metricName(key, fallback) {
   return METRIC_NAMES[key] || fallback || key

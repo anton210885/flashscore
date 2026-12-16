@@ -232,6 +232,101 @@ const CORR_METRIC_HELP_RAW = [
     label: 'tempo_away_venue',
     text: 'Wie Tempo Away, aber nur Auswärtsspiele des Gastteams.',
   },
+  {
+    key: 'sot_tempo',
+    label: 'sot_tempo',
+    text: 'Ø Torschüsse aufs Tor pro Spiel (eigene + zugelassene), beide Teams addiert. Hoch = offene, schussreiche Spiele — im Test gut für Over.',
+  },
+  {
+    key: 'xg_per_goal_home',
+    label: 'xg_per_goal_home',
+    text: 'Wie viel xG das Heimteam pro Tor braucht. Hoch = Pech beim Abschluss → oft unterbewertet.',
+  },
+  {
+    key: 'xg_per_goal_away',
+    label: 'xg_per_goal_away',
+    text: 'Wie viel xG der Gast pro Tor braucht. Hoch = Pech beim Abschluss.',
+  },
+  {
+    key: 'xg_per_goal_sum',
+    label: 'xg_per_goal_sum',
+    text: 'xG pro Tor beider Teams. Hoch = beide treffen unter Erwartung → Over eher unterbewertet.',
+  },
+  {
+    key: 'finishing_home',
+    label: 'finishing_home',
+    text: 'Ø Tore minus xG des Heimteams. Positiv = trifft über Erwartung (Glück), gleicht sich meist aus.',
+  },
+  {
+    key: 'finishing_away',
+    label: 'finishing_away',
+    text: 'Ø Tore minus xG des Gasts. Positiv = trifft über Erwartung.',
+  },
+  {
+    key: 'finishing_sum',
+    label: 'finishing_sum',
+    text: 'Finishing-Glück beider Teams. Hoch = Over eher überbewertet.',
+  },
+  {
+    key: 'finishing_diff',
+    label: 'finishing_diff',
+    text: 'Finishing-Glück Heim minus Gast.',
+  },
+  {
+    key: 'defluck_home',
+    label: 'defluck_home',
+    text: 'Ø Gegentore minus xGA des Heimteams. Positiv = kassiert mehr als erwartet (Torwart-Pech).',
+  },
+  {
+    key: 'defluck_away',
+    label: 'defluck_away',
+    text: 'Ø Gegentore minus xGA des Gasts.',
+  },
+  {
+    key: 'defluck_sum',
+    label: 'defluck_sum',
+    text: 'Abwehr-Glück beider Teams. Hoch = mehr Gegentore als erwartet → im Test schlecht für Over und Home.',
+  },
+  {
+    key: 'trend5_home',
+    label: 'trend5_home',
+    text: 'Ø (xG − xGA) der letzten 5 Spiele minus Saison-Ø. Positiv = Heimteam aktuell formstärker.',
+  },
+  {
+    key: 'trend5_away',
+    label: 'trend5_away',
+    text: 'Wie Trend Home, für den Gast.',
+  },
+  {
+    key: 'trend5_diff',
+    label: 'trend5_diff',
+    text: 'Trend Home minus Trend Away.',
+  },
+  {
+    key: 'rest_home',
+    label: 'rest_home',
+    text: 'Tage seit dem letzten Spiel des Heimteams (alle Wettbewerbe, max. 60).',
+  },
+  {
+    key: 'rest_away',
+    label: 'rest_away',
+    text: 'Tage seit dem letzten Spiel des Gasts.',
+  },
+  {
+    key: 'rest_diff',
+    label: 'rest_diff',
+    text: 'Ruhetage Home minus Away. Positiv = Heimteam ausgeruhter.',
+  },
+  {
+    key: 'team_over_rate',
+    label: 'team_over_rate',
+    text: 'Ø Anteil Spiele mit über 2,5 Toren beider Teams in dieser Saison.',
+  },
+  {
+    key: 'team_draw_rate',
+    label: 'team_draw_rate',
+    text: 'Ø Remis-Anteil beider Teams in dieser Saison.',
+  },
 ]
 
 export const CORR_RULE_HELP = [

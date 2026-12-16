@@ -115,6 +115,26 @@ export default function MatchParamsPanel({ row: r, onClose }) {
           ]}
         />
         <PairTable
+          title="Abschluss, Glück & Form (vor dem Spiel)"
+          rows={[
+            ['xG pro Tor', r.xg_per_goal_home, r.xg_per_goal_away],
+            ['Finishing-Glück (Tore − xG)', r.finishing_home, r.finishing_away],
+            ['Abwehr-Glück (Gegentore − xGA)', r.defluck_home, r.defluck_away],
+            ['Trend letzte 5 (xG − xGA vs. Saison)', r.trend5_home, r.trend5_away],
+            ['Ruhetage', r.rest_home, r.rest_away, 0],
+          ]}
+        />
+        <div className="match-params-block">
+          <h4>Spiel-Charakter</h4>
+          <table>
+            <tbody>
+              <tr><td>SoT-Tempo (Torschüsse aufs Tor beider Teams)</td><td className="num">{num(r.sot_tempo, 1)}</td></tr>
+              <tr><td>Over-2,5-Anteil der Teams</td><td className="num">{pct(r.team_over_rate)}</td></tr>
+              <tr><td>Remis-Anteil der Teams</td><td className="num">{pct(r.team_draw_rate)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <PairTable
           title={`${r.home} nach Spielort`}
           colA="Heimspiele"
           colB="Auswärtsspiele"

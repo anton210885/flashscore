@@ -7,8 +7,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from services import strategy_service as strat
 from services import swisslos_service as swisslos
+from services import team_features_service as team_features
 
 DB_PATH = "data/flashscore.db"
+
+
+def _tf(rd: Dict[str, Any]) -> Dict[str, Any]:
+    """Zusatz-Parameter (game_features) einer Zeile."""
+    return {k: rd.get(k) for k in team_features.FEATURE_KEYS}
 
 
 def _conn() -> sqlite3.Connection:
@@ -236,6 +242,7 @@ def analyze(
     conn = _conn()
     try:
         rows = [dict(r) for r in conn.execute(query, params).fetchall()]
+        team_features.attach(conn, rows)
         season_map: Dict[Any, int] = {}
         if rows and (need_season or True):
             lids = sorted({int(r["league_id"]) for r in rows if r.get("league_id") is not None})
@@ -278,6 +285,7 @@ def analyze(
         away_score = rd.get("away_ft_result")
         xg_ctx = {
             "xg_h": rd.get("xg_home"),  # tatsächliche Match-xG
+            **_tf(rd),
             "xg_a": rd.get("xg_away"),
             "xg_glicko_h": rd.get("xg_glicko_home"),  # Glicko-Vorhersage
             "xg_glicko_a": rd.get("xg_glicko_away"),
@@ -426,6 +434,7 @@ def analyze(
                     "p_draw": rd.get("draw_probability"),
                     "p_away": rd.get("away_win_probability"),
                     "home_season_n": rd.get("home_season_n"),
+                    **_tf(rd),
                     "away_season_n": rd.get("away_season_n"),
                 }
             )
@@ -785,6 +794,7 @@ def find_upcoming(filters: Dict[str, Any], *, limit: int = 200) -> Dict[str, Any
     conn = _conn()
     try:
         rows = _upcoming_rows_from_db(conn)
+        team_features.attach(conn, rows)
     finally:
         conn.close()
 
@@ -884,6 +894,7 @@ def find_upcoming(filters: Dict[str, Any], *, limit: int = 200) -> Dict[str, Any
     for rd in rows:
         xg_ctx = {
             "xg_h": None,  # Match-xG vor Anpfiff unbekannt
+            **_tf(rd),
             "xg_a": None,
             "xg_glicko_h": rd.get("xg_glicko_home"),
             "xg_glicko_a": rd.get("xg_glicko_away"),
@@ -962,6 +973,7 @@ def find_upcoming(filters: Dict[str, Any], *, limit: int = 200) -> Dict[str, Any
                     "league": rd.get("league_name"),
                     "country": rd.get("country_name"),
                     "swisslos": swisslos.is_swisslos(rd.get("league_id")),
+                    **_tf(rd),
                     "market": market,
                     "odds": odds,
                     "odds_opening": o_open,

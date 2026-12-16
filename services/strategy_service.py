@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import math
 
 
+from services.team_features_service import FEATURE_KEYS as _TF_KEYS
+
 MARKET_DEFS = {
     "Home": {"odds_keys": ("odd_home", "odd_open_home"), "chance_key": "chance_home_win", "line": None, "side": "home"},
     "Draw": {"odds_keys": ("odd_draw", "odd_open_draw"), "chance_key": "chance_home_draw", "line": None, "side": "draw"},
@@ -1462,6 +1464,8 @@ def _metric_value(row: Dict[str, Any], metric: str) -> Optional[float]:
             if v is not None:
                 return v
         return None
+    if metric in _TF_KEYS:  # Zusatz-Parameter aus game_features
+        return _f(row.get(metric))
     return None
 
 
@@ -2527,3 +2531,56 @@ def backfill_closing_odds(
         if delay > 0:
             time.sleep(delay)
     return {"loaded": loaded, "empty": empty, "errors": errors, "total": total}
+
+
+# ── Zusatz-Parameter aus game_features (services/team_features_service.py) ──
+
+TEAM_FEATURE_NAMES = {
+    "sot_tempo": "SoT-Tempo (Torschüsse aufs Tor für + gegen, beide Teams)",
+    "xg_per_goal_home": "xG pro Tor Home",
+    "xg_per_goal_away": "xG pro Tor Away",
+    "xg_per_goal_sum": "xG pro Tor Home + Away",
+    "finishing_home": "Finishing-Glück Home (Tore − xG)",
+    "finishing_away": "Finishing-Glück Away (Tore − xG)",
+    "finishing_sum": "Finishing-Glück Home + Away",
+    "finishing_diff": "Finishing-Glück Home − Away",
+    "defluck_home": "Abwehr-Glück Home (Gegentore − xGA)",
+    "defluck_away": "Abwehr-Glück Away (Gegentore − xGA)",
+    "defluck_sum": "Abwehr-Glück Home + Away",
+    "trend5_home": "Trend letzte 5 Home (xG − xGA vs. Saison)",
+    "trend5_away": "Trend letzte 5 Away (xG − xGA vs. Saison)",
+    "trend5_diff": "Trend letzte 5 Home − Away",
+    "rest_home": "Ruhetage Home",
+    "rest_away": "Ruhetage Away",
+    "rest_diff": "Ruhetage Home − Away",
+    "team_over_rate": "Over-2,5-Anteil der Teams (Saison)",
+    "team_draw_rate": "Remis-Anteil der Teams (Saison)",
+}
+TEAM_FEATURE_DESCRIPTIONS = {
+    "sot_tempo": "Ø Torschüsse aufs Tor pro Spiel (eigene + zugelassene), beide Teams addiert. Hoch = offene, schussreiche Spiele — im Test gut für Over.",
+    "xg_per_goal_home": "Wie viel xG das Heimteam pro Tor braucht. Hoch = Pech beim Abschluss → oft unterbewertet.",
+    "xg_per_goal_away": "Wie viel xG der Gast pro Tor braucht. Hoch = Pech beim Abschluss.",
+    "xg_per_goal_sum": "xG pro Tor beider Teams. Hoch = beide treffen unter Erwartung → Over eher unterbewertet.",
+    "finishing_home": "Ø Tore minus xG des Heimteams. Positiv = trifft über Erwartung (Glück), gleicht sich meist aus.",
+    "finishing_away": "Ø Tore minus xG des Gasts. Positiv = trifft über Erwartung.",
+    "finishing_sum": "Finishing-Glück beider Teams. Hoch = Over eher überbewertet.",
+    "finishing_diff": "Finishing-Glück Heim minus Gast.",
+    "defluck_home": "Ø Gegentore minus xGA des Heimteams. Positiv = kassiert mehr als die Chancen erwarten lassen (Torwart-Pech).",
+    "defluck_away": "Ø Gegentore minus xGA des Gasts.",
+    "defluck_sum": "Abwehr-Glück beider Teams. Hoch = mehr Gegentore als erwartet → im Test schlecht für Over und Home.",
+    "trend5_home": "Ø (xG − xGA) der letzten 5 Spiele minus Saison-Ø. Positiv = Heimteam aktuell formstärker.",
+    "trend5_away": "Wie Trend Home, für den Gast.",
+    "trend5_diff": "Trend Home minus Trend Away.",
+    "rest_home": "Tage seit dem letzten Spiel des Heimteams (alle Wettbewerbe, max. 60).",
+    "rest_away": "Tage seit dem letzten Spiel des Gasts.",
+    "rest_diff": "Ruhetage Home minus Away. Positiv = Heimteam ausgeruhter.",
+    "team_over_rate": "Ø Anteil Spiele mit über 2,5 Toren beider Teams in dieser Saison.",
+    "team_draw_rate": "Ø Remis-Anteil beider Teams in dieser Saison.",
+}
+PREMATCH_PERCENTILE_METRICS = (*PREMATCH_PERCENTILE_METRICS, *_TF_KEYS)
+RANKABLE_METRICS = (*RANKABLE_METRICS, *_TF_KEYS)
+BUCKET_METRICS = (*BUCKET_METRICS, *_TF_KEYS)
+COMPARISON_ATTRS = (*COMPARISON_ATTRS, *_TF_KEYS)
+METRIC_DISPLAY_NAMES.update(TEAM_FEATURE_NAMES)
+METRIC_DESCRIPTIONS.update(TEAM_FEATURE_DESCRIPTIONS)
+PERCENTILE_METRIC_LABELS.update(TEAM_FEATURE_NAMES)

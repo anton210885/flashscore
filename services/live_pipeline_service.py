@@ -1302,6 +1302,12 @@ class LivePipelineService:
 
         presets = strategy_presets_service.load_presets()
         conn = self.db.get_connection()
+        try:  # Zusatz-Parameter (xG pro Tor, Finishing, SoT-Tempo …) höchstens stündlich neu
+            from services import team_features_service
+
+            team_features_service.refresh_if_due(conn, log=self.log)
+        except Exception as e:
+            self.log(f"features: Fehler: {e}")
         stats = verification_service.record_upcoming(conn, presets)
         stats["settled"] = verification_service.settle(conn)["settled"]
         self.log(

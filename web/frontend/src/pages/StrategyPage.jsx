@@ -24,7 +24,7 @@ import {
   deleteStrategyPreset,
   syncStrategyPresets,
 } from '../strategyPresetsStore'
-import { metricName, withMetricNames } from '../metricNames'
+import { metricName, withMetricNames, TEAM_FEATURE_KEYS } from '../metricNames'
 import MatchParamsPanel from '../components/MatchParamsPanel'
 import AutoStrategyPanel from '../components/AutoStrategyPanel'
 import StrategyHover, { fromHistory } from '../components/StrategyHover'
@@ -184,6 +184,7 @@ const CMP_ATTRS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
 const PCT_METRICS = withMetricNames([
@@ -229,6 +230,7 @@ const PCT_METRICS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
 const EMPTY_CMP = {
@@ -296,6 +298,7 @@ const BUCKET_METRICS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
 const DEFAULTS = {
