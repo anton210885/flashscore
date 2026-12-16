@@ -1308,6 +1308,12 @@ class LivePipelineService:
             team_features_service.refresh_if_due(conn, log=self.log)
         except Exception as e:
             self.log(f"features: Fehler: {e}")
+        try:  # Wetter: Vorhersage alle 3 h, Messwerte täglich, neue Stadien wöchentlich
+            from services import weather_service
+
+            weather_service.refresh_if_due(conn, log=self.log)
+        except Exception as e:
+            self.log(f"wetter: Fehler: {e}")
         stats = verification_service.record_upcoming(conn, presets)
         stats["settled"] = verification_service.settle(conn)["settled"]
         self.log(

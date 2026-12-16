@@ -101,6 +101,13 @@ export const METRIC_NAMES = {
   rest_diff: 'Ruhetage Home − Away',
   team_over_rate: 'Over-2,5-Anteil der Teams (Saison)',
   team_draw_rate: 'Remis-Anteil der Teams (Saison)',
+  // Wetter beim Anpfiff (Stadion des Heimteams; vergangen gemessen, bevorstehend Vorhersage)
+  wx_temp: 'Wetter: Temperatur (°C)',
+  wx_wind: 'Wetter: Wind (km/h)',
+  wx_gust: 'Wetter: Böen (km/h)',
+  wx_rain: 'Wetter: Regen während Spiel (mm)',
+  wx_rain24: 'Wetter: Regen 24 h vorher (mm)',
+  wx_rhum: 'Wetter: Luftfeuchtigkeit (%)',
 }
 
 /** Zusatz-Parameter als Auswahl-Einträge (Vergleich, Percentile, Grafik) */
@@ -112,6 +119,7 @@ export const TEAM_FEATURE_KEYS = [
   'trend5_home', 'trend5_away', 'trend5_diff',
   'rest_home', 'rest_away', 'rest_diff',
   'team_over_rate', 'team_draw_rate',
+  'wx_temp', 'wx_wind', 'wx_gust', 'wx_rain', 'wx_rain24', 'wx_rhum',
 ]
 
 export function metricName(key, fallback) {

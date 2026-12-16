@@ -217,6 +217,37 @@ def _odds(v: Any) -> str:
     return "—" if v is None else f"{float(v):.2f}".replace(".", ",")
 
 
+def _weather_line(row: Dict[str, Any]) -> Optional[str]:
+    """z. B. „🌡 6 °C · 💨 Wind 32 km/h (Böen 55) · 🌧 1,2 mm“ — nur wenn Wetter bekannt."""
+    t = row.get("wx_temp")
+    if t is None:
+        return None
+    def n(v: Any) -> str:
+        return f"{float(v):.0f}"
+    parts = [f"🌡 {n(t)} °C"]
+    if row.get("wx_wind") is not None:
+        w = f"💨 Wind {n(row['wx_wind'])} km/h"
+        if row.get("wx_gust") is not None:
+            w += f" (Böen {n(row['wx_gust'])})"
+        if float(row["wx_wind"]) >= 30 or float(row.get("wx_gust") or 0) >= 45:
+            w += " ⚠️"
+        parts.append(w)
+    if (row.get("wx_rain") or 0) >= 0.1:
+        parts.append(f"🌧 {float(row['wx_rain']):.1f} mm".replace(".", ","))
+    src = " (Vorhersage)" if row.get("wx_source") == "fc" else ""
+    return " · ".join(parts) + src
+
+
+def _with_weather(conn: sqlite3.Connection, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    try:
+        from services import weather_service
+
+        weather_service.attach(conn, rows)
+    except Exception:
+        pass
+    return rows
+
+
 def message(row: Dict[str, Any]) -> str:
     e = html.escape
     our = (row["odds_opening"] if row["odds_type"] == "opening" else row["odds_closing"]) or row["odds_first"]
@@ -225,8 +256,10 @@ def message(row: Dict[str, Any]) -> str:
         f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
         f"Swisslos <b>{_odds(row['sl_odds'])}</b> (Strategie-Quote {_odds(our)})",
+        _weather_line(row),
         _copy_line(row),
     ]
+    lines = [l for l in lines if l]
     if row.get("sporttip_page"):
         lines.append(f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
     return "\n".join(lines)
@@ -242,8 +275,10 @@ def hit_message(row: Dict[str, Any]) -> str:
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
         f"Quote <b>{_odds(our)}</b> ({'Opening' if row['odds_type'] == 'opening' else 'Closing'}, Marktquote)",
         "Swisslos: noch keine Quote" if row.get("in_swisslos") else "Swisslos: Liga nicht im Angebot",
+        _weather_line(row),
         _copy_line(row),
     ]
+    lines = [l for l in lines if l]
     return "\n".join(lines)
 
 
@@ -294,7 +329,7 @@ def due_hits(conn: sqlite3.Connection, active_users: Optional[Iterable[int]] = N
         if ko > now:
             r["in_swisslos"] = bool(r.get("league_id") is not None and swisslos_service.is_swisslos(r["league_id"]))
             out.append(r)
-    return out
+    return _with_weather(conn, out)
 
 
 def sl_odds_url(page: str) -> str:
@@ -342,7 +377,7 @@ def due(conn: sqlite3.Connection, active_users: Optional[Iterable[int]] = None) 
             continue
         if ko > now:
             out.append(r)
-    return out
+    return _with_weather(conn, out)
 
 
 def waiting_pages(conn: sqlite3.Connection, horizon_hours: int = 30) -> List[str]:

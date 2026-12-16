@@ -327,6 +327,36 @@ const CORR_METRIC_HELP_RAW = [
     label: 'team_draw_rate',
     text: 'Ø Remis-Anteil beider Teams in dieser Saison.',
   },
+  {
+    key: 'wx_temp',
+    label: 'wx_temp',
+    text: 'Temperatur beim Anpfiff am Stadion des Heimteams. Vergangene Spiele gemessen (Wetterstation ≤ 60 km), bevorstehende als Vorhersage.',
+  },
+  {
+    key: 'wx_wind',
+    label: 'wx_wind',
+    text: 'Mittlerer Wind beim Anpfiff. Test 2024–25: ab 30 km/h ~3 pp weniger Over als die Quote erwartet (Under-ROI +2 %).',
+  },
+  {
+    key: 'wx_gust',
+    label: 'wx_gust',
+    text: 'Stärkste Böen beim Anpfiff. Ab 45 km/h im Test deutlich weniger Tore als erwartet.',
+  },
+  {
+    key: 'wx_rain',
+    label: 'wx_rain',
+    text: 'Niederschlag in der Anpfiff-Stunde + Stunde danach (mm).',
+  },
+  {
+    key: 'wx_rain24',
+    label: 'wx_rain24',
+    text: 'Niederschlag der 24 Stunden vor Anpfiff (mm) — Hinweis auf nassen, schweren Platz.',
+  },
+  {
+    key: 'wx_rhum',
+    label: 'wx_rhum',
+    text: 'Relative Luftfeuchtigkeit beim Anpfiff (%).',
+  },
 ]
 
 export const CORR_RULE_HELP = [

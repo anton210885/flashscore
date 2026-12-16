@@ -5,7 +5,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import math
 
 
-from services.team_features_service import FEATURE_KEYS as _TF_KEYS
+from services.team_features_service import FEATURE_KEYS as _TEAM_KEYS
+from services.weather_service import FEATURE_KEYS as _WX_KEYS
+
+_TF_KEYS = (*_TEAM_KEYS, *_WX_KEYS)
 
 MARKET_DEFS = {
     "Home": {"odds_keys": ("odd_home", "odd_open_home"), "chance_key": "chance_home_win", "line": None, "side": "home"},
@@ -2555,6 +2558,12 @@ TEAM_FEATURE_NAMES = {
     "rest_diff": "Ruhetage Home − Away",
     "team_over_rate": "Over-2,5-Anteil der Teams (Saison)",
     "team_draw_rate": "Remis-Anteil der Teams (Saison)",
+    "wx_temp": "Wetter: Temperatur beim Anpfiff (°C)",
+    "wx_wind": "Wetter: Wind beim Anpfiff (km/h)",
+    "wx_gust": "Wetter: Böen beim Anpfiff (km/h)",
+    "wx_rain": "Wetter: Regen während Spiel (mm, 2 h)",
+    "wx_rain24": "Wetter: Regen 24 h vor Anpfiff (mm)",
+    "wx_rhum": "Wetter: Luftfeuchtigkeit (%)",
 }
 TEAM_FEATURE_DESCRIPTIONS = {
     "sot_tempo": "Ø Torschüsse aufs Tor pro Spiel (eigene + zugelassene), beide Teams addiert. Hoch = offene, schussreiche Spiele — im Test gut für Over.",
@@ -2576,6 +2585,12 @@ TEAM_FEATURE_DESCRIPTIONS = {
     "rest_diff": "Ruhetage Home minus Away. Positiv = Heimteam ausgeruhter.",
     "team_over_rate": "Ø Anteil Spiele mit über 2,5 Toren beider Teams in dieser Saison.",
     "team_draw_rate": "Ø Remis-Anteil beider Teams in dieser Saison.",
+    "wx_temp": "Temperatur beim Anpfiff am Stadion des Heimteams. Vergangene Spiele: gemessen (Wetterstation ≤ 60 km), bevorstehende: Vorhersage.",
+    "wx_wind": "Mittlerer Wind beim Anpfiff. Im Test 2024–25: ab 30 km/h fallen ~3 pp weniger Over als die Quote erwartet (Under-ROI +2 %).",
+    "wx_gust": "Stärkste Böen beim Anpfiff. Ab 45 km/h im Test deutlich weniger Tore als erwartet.",
+    "wx_rain": "Niederschlag in der Anpfiff-Stunde + Stunde danach (mm).",
+    "wx_rain24": "Niederschlag der 24 Stunden vor Anpfiff (mm) — Hinweis auf nassen, schweren Platz.",
+    "wx_rhum": "Relative Luftfeuchtigkeit beim Anpfiff (%).",
 }
 PREMATCH_PERCENTILE_METRICS = (*PREMATCH_PERCENTILE_METRICS, *_TF_KEYS)
 RANKABLE_METRICS = (*RANKABLE_METRICS, *_TF_KEYS)

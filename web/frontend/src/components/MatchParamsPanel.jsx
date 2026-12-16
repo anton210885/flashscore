@@ -134,6 +134,26 @@ export default function MatchParamsPanel({ row: r, onClose }) {
             </tbody>
           </table>
         </div>
+        {r.wx_temp != null ? (
+          <div className="match-params-block">
+            <h4>Wetter beim Anpfiff {r.wx_source === 'fc' ? '(Vorhersage)' : '(gemessen)'}</h4>
+            <table>
+              <tbody>
+                <tr><td>Temperatur</td><td className="num">{num(r.wx_temp, 1)} °C</td></tr>
+                <tr>
+                  <td>Wind / Böen</td>
+                  <td className="num">
+                    {num(r.wx_wind, 0)} / {num(r.wx_gust, 0)} km/h
+                    {Number(r.wx_wind) >= 30 || Number(r.wx_gust) >= 45 ? ' ⚠️' : ''}
+                  </td>
+                </tr>
+                <tr><td>Regen während Spiel</td><td className="num">{num(r.wx_rain, 1)} mm</td></tr>
+                <tr><td>Regen 24 h vorher</td><td className="num">{num(r.wx_rain24, 1)} mm</td></tr>
+                <tr><td>Luftfeuchtigkeit</td><td className="num">{num(r.wx_rhum, 0)} %</td></tr>
+              </tbody>
+            </table>
+          </div>
+        ) : null}
         <PairTable
           title={`${r.home} nach Spielort`}
           colA="Heimspiele"

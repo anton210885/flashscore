@@ -8,13 +8,18 @@ from typing import Any, Dict, List, Optional, Tuple
 from services import strategy_service as strat
 from services import swisslos_service as swisslos
 from services import team_features_service as team_features
+from services import weather_service as weather
 
 DB_PATH = "data/flashscore.db"
 
 
 def _tf(rd: Dict[str, Any]) -> Dict[str, Any]:
     """Zusatz-Parameter (game_features) einer Zeile."""
-    return {k: rd.get(k) for k in team_features.FEATURE_KEYS}
+    out = {k: rd.get(k) for k in team_features.FEATURE_KEYS}
+    for k in weather.FEATURE_KEYS:
+        out[k] = rd.get(k)
+    out["wx_source"] = rd.get("wx_source")
+    return out
 
 
 def _conn() -> sqlite3.Connection:
@@ -243,6 +248,7 @@ def analyze(
     try:
         rows = [dict(r) for r in conn.execute(query, params).fetchall()]
         team_features.attach(conn, rows)
+        weather.attach(conn, rows)
         season_map: Dict[Any, int] = {}
         if rows and (need_season or True):
             lids = sorted({int(r["league_id"]) for r in rows if r.get("league_id") is not None})
@@ -795,6 +801,7 @@ def find_upcoming(filters: Dict[str, Any], *, limit: int = 200) -> Dict[str, Any
     try:
         rows = _upcoming_rows_from_db(conn)
         team_features.attach(conn, rows)
+        weather.attach(conn, rows)
     finally:
         conn.close()
 
