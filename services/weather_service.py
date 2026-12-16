@@ -309,6 +309,18 @@ def _obs_values(get: Callable[[dt.datetime], Optional[Tuple]], t0: dt.datetime) 
     return temp, wind, gust, rain, rain24, rhum
 
 
+def _write(conn: sqlite3.Connection, batch: List[Tuple], source: str) -> int:
+    """In Blöcken schreiben und sofort committen — die Pipeline soll nie lange warten."""
+    sql = f"""INSERT OR REPLACE INTO game_weather (game_id, {', '.join(FEATURE_KEYS)}, source, updated_at)
+              VALUES (?,?,?,?,?,?,?, '{source}', ?)"""
+    if conn.in_transaction:
+        conn.commit()
+    for i in range(0, len(batch), 2000):
+        conn.executemany(sql, batch[i:i + 2000])
+        conn.commit()
+    return len(batch)
+
+
 def update_observed(
     conn: sqlite3.Connection,
     since: Optional[str] = None,
@@ -325,6 +337,8 @@ def update_observed(
            WHERE g.home_ft_result IS NOT NULL AND g.date >= ? AND COALESCE(w.source, '') != 'obs'""",
         (since,),
     ).fetchall()
+    if conn.in_transaction:
+        conn.commit()
     need: Dict[Tuple[str, int], List[Tuple[int, dt.datetime]]] = {}
     for gid, date, sid in rows:
         t0 = _utc_hour(date)
@@ -355,17 +369,12 @@ def update_observed(
         return res
 
     now = _now()
-    n = 0
-    with ThreadPoolExecutor(6) as ex:
+    batch: List[Tuple] = []
+    with ThreadPoolExecutor(6) as ex:  # erst alles laden (ohne DB-Sperre), dann kurz schreiben
         for res in ex.map(job, list(need)):
             for gid, *v in res:
-                conn.execute(
-                    f"""INSERT OR REPLACE INTO game_weather (game_id, {', '.join(FEATURE_KEYS)}, source, updated_at)
-                        VALUES (?,?,?,?,?,?,?, 'obs', ?)""",
-                    (gid, *[None if x is None else round(x, 1) for x in v], now),
-                )
-                n += 1
-    conn.commit()
+                batch.append((gid, *[None if x is None else round(x, 1) for x in v], now))
+    n = _write(conn, batch, "obs")
     out = {"games": len(rows), "files": len(need), "saved": n}
     if log:
         log(f"wetter: Messwerte {out}")
@@ -377,7 +386,9 @@ def update_observed(
 def update_forecast(conn: sqlite3.Connection, log: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
     """Vorhersage für bevorstehende Spiele (≤ 16 Tage) mit bekanntem Stadion."""
     ensure_schema(conn)
-    today = dt.datetime.utcnow()
+    if conn.in_transaction:
+        conn.commit()
+    today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     rows = conn.execute(
         """SELECT u.id, COALESCE(u.date, u.date_utc), v.lat, v.lon FROM upcoming_games u
            JOIN team_venues v ON v.team_id = u.home_team_id AND v.lat IS NOT NULL
@@ -392,7 +403,7 @@ def update_forecast(conn: sqlite3.Connection, log: Optional[Callable[[str], None
         locs.setdefault((round(lat, 2), round(lon, 2)), []).append((gid, t0))
     keys = list(locs)
     now = _now()
-    n = 0
+    batch: List[Tuple] = []
     hourly = "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,relative_humidity_2m"
     for i in range(0, len(keys), 50):
         part = keys[i:i + 50]
@@ -425,14 +436,9 @@ def update_forecast(conn: sqlite3.Connection, log: Optional[Callable[[str], None
             for gid, t0 in locs[key]:
                 v = _obs_values(get, t0)
                 if v:
-                    conn.execute(
-                        f"""INSERT OR REPLACE INTO game_weather (game_id, {', '.join(FEATURE_KEYS)}, source, updated_at)
-                            VALUES (?,?,?,?,?,?,?, 'fc', ?)""",
-                        (gid, *[None if x is None else round(float(x), 1) for x in v], now),
-                    )
-                    n += 1
+                    batch.append((gid, *[None if x is None else round(float(x), 1) for x in v], now))
         time.sleep(1.0)
-    conn.commit()
+    n = _write(conn, batch, "fc")
     out = {"locations": len(keys), "saved": n}
     if log:
         log(f"wetter: Vorhersage {out}")
