@@ -44,6 +44,12 @@ function n2(v) {
 }
 
 function xgDiffCell(row) {
+  if (row.xg_bad)
+    return (
+      <span className="badge empty" title="xG-Daten dieser Liga unplausibel (Ø xG pro Spiel ausserhalb 1,4–4,5) — nicht gerechnet">
+        ?
+      </span>
+    )
   const d = row.goals_minus_xg
   if (d == null) return <span className="badge empty">—</span>
   const cls = d >= 0.15 ? 'diff-pos' : d <= -0.15 ? 'diff-neg' : ''
@@ -202,7 +208,10 @@ export default function LeagueTable({
                   <td className="num">{row[avgKey] ?? 'N/A'}</td>
                   <td className="num">{fmtDiff(row[diffKey])}</td>
                   <td className="num">{n2(row.goals_pg)}</td>
-                  <td className="num" title={row.xg_n != null ? `${row.xg_n} Spiele mit xG` : ''}>
+                  <td
+                    className="num"
+                    title={row.xg_n != null ? `${row.xg_n} Spiele mit xG${row.xg_n < 10 ? ' (zu wenige, ab 10)' : ''}` : ''}
+                  >
                     {n2(row.xg_pg)}
                   </td>
                   <td className="num">{xgDiffCell(row)}</td>

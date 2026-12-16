@@ -240,14 +240,17 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     pairs = [(t, x) for t, x in zip(totals, xg_totals) if x is not None]
     out["goals_pg"] = round(sum(totals) / n, 2) if n else None
     out["xg_n"] = len(pairs)
-    if pairs:
+    out["xg_pg"] = out["goals_xg_pg"] = out["goals_minus_xg"] = None
+    out["xg_bad"] = False
+    if len(pairs) >= 10:  # weniger Spiele mit xG: zu zufällig
         g_pg = sum(t for t, _ in pairs) / len(pairs)
         x_pg = sum(x for _, x in pairs) / len(pairs)
-        out["xg_pg"] = round(x_pg, 2)
-        out["goals_xg_pg"] = round(g_pg, 2)
-        out["goals_minus_xg"] = round(g_pg - x_pg, 2)
-    else:
-        out["xg_pg"] = out["goals_xg_pg"] = out["goals_minus_xg"] = None
+        if 1.4 <= x_pg <= 4.5:
+            out["xg_pg"] = round(x_pg, 2)
+            out["goals_xg_pg"] = round(g_pg, 2)
+            out["goals_minus_xg"] = round(g_pg - x_pg, 2)
+        else:  # z. B. sstats liefert in manchen Ligen viel zu tiefe xG-Werte
+            out["xg_bad"] = True
     for line in (2.5, 3.5, 4.5):
         out.update(over_line(line))
     return out
@@ -342,7 +345,7 @@ def enrich_league(
         avg_and_diff(hist_vals_35, "over35_2026")
         avg_and_diff(hist_vals_45, "over45_2026")
         row.update(league_forecast.forecast(cur_totals, cur_xg, hist_totals))
-        for k in ("goals_pg", "xg_pg", "goals_xg_pg", "goals_minus_xg", "xg_n"):
+        for k in ("goals_pg", "xg_pg", "goals_xg_pg", "goals_minus_xg", "xg_n", "xg_bad"):
             row[k] = cur_st.get(k)
         return row
     finally:
