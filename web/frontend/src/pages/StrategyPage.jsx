@@ -26,6 +26,7 @@ import {
 } from '../strategyPresetsStore'
 import { metricName, withMetricNames } from '../metricNames'
 import MatchParamsPanel from '../components/MatchParamsPanel'
+import AutoStrategyPanel from '../components/AutoStrategyPanel'
 import StrategyHover, { fromHistory } from '../components/StrategyHover'
 import { fmtDay, historyTitle } from '../strategyChanges'
 import {
@@ -1313,12 +1314,27 @@ export default function StrategyPage() {
               Bevorstehende
               {upcoming?.skipped ? ' (—)' : upcoming?.ok ? ` (${upcoming.n})` : ''}
             </button>
+            <button type="button" className={tab === 'auto' ? 'active' : ''} onClick={() => setTab('auto')}>
+              Auto-Strategie
+            </button>
           </div>
         </div>
 
-        {!data?.ok && tab !== 'upcoming' && tab !== 'corr' && tab !== 'metrics' ? (
+        {!data?.ok && tab !== 'upcoming' && tab !== 'corr' && tab !== 'metrics' && tab !== 'auto' ? (
           <p className="muted">Filter setzen → „Analysieren“ — füllt Analyse (ROI/Ausgänge), Metriken (Glicko) und Tabellen.</p>
         ) : null}
+
+        {/* bleibt gemountet, damit Ergebnisse beim Tab-Wechsel erhalten bleiben */}
+        <div hidden={tab !== 'auto'}>
+          <AutoStrategyPanel
+            filters={filters}
+            onApply={(patch) => {
+              const next = { ...filters, ...patch }
+              setFilters(next)
+              run(next)
+            }}
+          />
+        </div>
 
         {tab === 'corr' ? (
           <>

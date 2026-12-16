@@ -2159,3 +2159,22 @@ code {
 .notify-bell--on{opacity:1}
 
 .prog-range{color:var(--muted);font-size:.78rem}
+
+/* Auto-Strategie */
+.auto-strategy { display: flex; flex-direction: column; gap: .75rem; }
+.auto-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; }
+.auto-check { white-space: nowrap; cursor: pointer; }
+.auto-num { width: 4.5rem; }
+.auto-dim { margin-top: .6rem; }
+.auto-dim--off { opacity: .45; }
+.auto-bands { width: 100%; margin-top: .35rem; font-family: var(--mono); font-size: .8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: .4rem; resize: vertical; }
+.auto-views { margin-top: .25rem; }
+.auto-matrix td.auto-cell { cursor: pointer; min-width: 4.2rem; }
+.auto-cell--sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.auto-n { display: block; font-size: .68rem; color: var(--muted); }
+.auto-group { border-color: var(--accent); }
+.auto-strategy .auto-row label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+.auto-strategy .auto-row input[type='checkbox'] { width: auto; margin: 0; }
+.auto-strategy .auto-row select { width: auto; }
+.auto-strategy input.auto-num { width: 4.5rem; }
+.auto-strategy td input[type='checkbox'] { width: auto; margin: 0; }

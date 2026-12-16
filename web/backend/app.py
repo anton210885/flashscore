@@ -350,6 +350,32 @@ def strategy_analyze(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@app.post("/api/strategy/auto-grid")
+def strategy_auto_grid(request: Request, body: Dict[str, Any] = Body(...)):
+    """Auto-Strategie: {filters, markets, dims:[{odds, bands:[[lo,hi],…]}]} → alle Band-Kombinationen."""
+    from services import auto_strategy_service as auto
+
+    user = auth.current_user(request)
+    try:
+        return auto.run(body.get("filters") or {}, body.get("markets") or [], body.get("dims") or [], user["id"])
+    except auto.AutoError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/api/strategy/auto-grid/group")
+def strategy_auto_group(request: Request, body: Dict[str, Any] = Body(...)):
+    """Kennzahlen für eine Gruppe von Zellen eines Auto-Strategie-Ergebnisses."""
+    from services import auto_strategy_service as auto
+
+    user = auth.current_user(request)
+    try:
+        return auto.group(body.get("token") or "", body.get("cells") or [], user["id"])
+    except auto.AutoError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @app.post("/api/strategy/upcoming")
 def strategy_upcoming(
     filters: Dict[str, Any] = Body(...),

@@ -81,6 +81,8 @@ export const api = {
   mlDelete: (id) => del(`/api/ml/runs/${encodeURIComponent(id)}`),
   strategyAnalyze: (filters, limit = 200) =>
     post(`/api/strategy/analyze?limit=${limit}`, filters),
+  strategyAutoGrid: (body) => post('/api/strategy/auto-grid', body),
+  strategyAutoGroup: (token, cells) => post('/api/strategy/auto-grid/group', { token, cells }),
   strategyUpcoming: (filters, limit = 200) =>
     post(`/api/strategy/upcoming?limit=${limit}`, filters),
   strategyMetricRank: (filters, minN = 40, sortBy = 'roi') =>
