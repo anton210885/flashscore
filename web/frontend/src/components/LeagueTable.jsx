@@ -39,6 +39,25 @@ function progCell(row, m) {
   )
 }
 
+function n2(v) {
+  return v == null ? <span className="badge empty">—</span> : Number(v).toFixed(2)
+}
+
+function xgDiffCell(row) {
+  const d = row.goals_minus_xg
+  if (d == null) return <span className="badge empty">—</span>
+  const cls = d >= 0.15 ? 'diff-pos' : d <= -0.15 ? 'diff-neg' : ''
+  return (
+    <span
+      className={cls}
+      title={`Über ${row.xg_n} Spiele mit xG: ${row.goals_xg_pg} Tore gegen ${row.xg_pg} xG pro Spiel. Positiv = mehr Tore als die Chancen erwarten lassen (Glück, gleicht sich oft aus).`}
+    >
+      {d > 0 ? '+' : ''}
+      {Number(d).toFixed(2)}
+    </span>
+  )
+}
+
 export default function LeagueTable({
   leagues,
   years,
@@ -129,6 +148,19 @@ export default function LeagueTable({
               <th className="num" onClick={() => toggleSort(`last10_${prefix}_2026`)}>L10</th>
               <th className="num" onClick={() => toggleSort(avgKey)}>Avg</th>
               <th className="num" onClick={() => toggleSort(diffKey)}>Diff</th>
+              <th className="num" onClick={() => toggleSort('goals_pg')} title="Ø Tore pro Spiel, aktuelle Saison">
+                Tore/Sp
+              </th>
+              <th className="num" onClick={() => toggleSort('xg_pg')} title="Ø xG pro Spiel (nur Spiele mit xG)">
+                xG/Sp
+              </th>
+              <th
+                className="num"
+                onClick={() => toggleSort('goals_minus_xg')}
+                title="Tore minus xG pro Spiel (gleiche Spiele). Positiv = Liga trifft über Erwartung"
+              >
+                Tore−xG
+              </th>
               <th
                 className="num"
                 onClick={() => toggleSort(`prog${m}`)}
@@ -169,6 +201,11 @@ export default function LeagueTable({
                   <td className="num">{row[`last10_${prefix}_2026`] ?? '0.0%'}</td>
                   <td className="num">{row[avgKey] ?? 'N/A'}</td>
                   <td className="num">{fmtDiff(row[diffKey])}</td>
+                  <td className="num">{n2(row.goals_pg)}</td>
+                  <td className="num" title={row.xg_n != null ? `${row.xg_n} Spiele mit xG` : ''}>
+                    {n2(row.xg_pg)}
+                  </td>
+                  <td className="num">{xgDiffCell(row)}</td>
                   <td className="num">{progCell(row, m)}</td>
                 </tr>
               )
