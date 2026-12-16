@@ -43,6 +43,15 @@ function n2(v) {
   return v == null ? <span className="badge empty">—</span> : Number(v).toFixed(2)
 }
 
+function xgTitle(row) {
+  const parts = []
+  if (row.xg_cov != null) parts.push(`xG-Abdeckung ${String(row.xg_cov).replace('.', ',')} %`)
+  if (row.xg_n != null) parts.push(`${row.xg_n} Spiele mit xG${row.xg_n < 10 ? ' (zu wenige, ab 10)' : ''}`)
+  if (row.xg_pending > 0) parts.push(`${row.xg_pending} neue Spiele warten noch auf xG (nicht mitgerechnet)`)
+  if (row.xg_class === 'partial') parts.push('Liga hat nur teilweise xG — Werte mit Vorsicht')
+  return parts.join(' · ')
+}
+
 function xgDiffCell(row) {
   if (row.xg_bad)
     return (
@@ -75,6 +84,11 @@ export default function LeagueTable({
   const [sortKey, setSortKey] = useState('today')
   const [sortDir, setSortDir] = useState('desc')
   const [q, setQ] = useState('')
+  const [xgMode, setXgMode] = useState(() => localStorage.getItem('fs-league-xg') || 'full')
+  function changeXgMode(v) {
+    setXgMode(v)
+    localStorage.setItem('fs-league-xg', v)
+  }
 
   const prefix = metric === '35' ? 'over35' : metric === '45' ? 'over45' : 'over25'
   const streakKey = metric === '35' ? 'streak35_2026' : metric === '45' ? 'streak45_2026' : 'streak25_2026'
@@ -96,6 +110,8 @@ export default function LeagueTable({
       )
     }
     if (onlyToday) rows = rows.filter((r) => (r.today || 0) > 0)
+    if (xgMode === 'full') rows = rows.filter((r) => r.xg_class === 'full')
+    else if (xgMode === 'some') rows = rows.filter((r) => r.xg_class === 'full' || r.xg_class === 'partial')
 
     const dir = sortDir === 'asc' ? 1 : -1
     rows = [...rows].sort((a, b) => {
@@ -113,7 +129,7 @@ export default function LeagueTable({
       return 0
     })
     return rows
-  }, [leagues, q, onlyToday, sortKey, sortDir])
+  }, [leagues, q, onlyToday, xgMode, sortKey, sortDir])
 
   function toggleSort(key) {
     if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
@@ -131,6 +147,17 @@ export default function LeagueTable({
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        <label
+          title={`„Immer xG“ = mindestens 90 % der beendeten Spiele (älter als 3 Tage) haben xG. Neue Spiele ohne xG zählen als „ausstehend“, nicht als fehlend.`}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem' }}
+        >
+          xG
+          <select value={xgMode} onChange={(e) => changeXgMode(e.target.value)} style={{ width: 'auto' }}>
+            <option value="full">Nur Ligen mit immer xG</option>
+            <option value="some">Mit xG (auch teilweise)</option>
+            <option value="all">Alle Ligen</option>
+          </select>
+        </label>
         <span style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
           {filtered.length} Zeilen
         </span>
@@ -208,11 +235,9 @@ export default function LeagueTable({
                   <td className="num">{row[avgKey] ?? 'N/A'}</td>
                   <td className="num">{fmtDiff(row[diffKey])}</td>
                   <td className="num">{n2(row.goals_pg)}</td>
-                  <td
-                    className="num"
-                    title={row.xg_n != null ? `${row.xg_n} Spiele mit xG${row.xg_n < 10 ? ' (zu wenige, ab 10)' : ''}` : ''}
-                  >
-                    {n2(row.xg_pg)}
+                  <td className="num" title={xgTitle(row)}>
+                    <span className={row.xg_class === 'partial' ? 'xg-partial' : ''}>{n2(row.xg_pg)}</span>
+                    {row.xg_pending > 0 ? <span className="xg-pending"> +{row.xg_pending}</span> : null}
                   </td>
                   <td className="num">{xgDiffCell(row)}</td>
                   <td className="num">{progCell(row, m)}</td>

@@ -180,11 +180,17 @@ def list_liga128_leagues() -> List[Dict[str, Any]]:
     return _leagues_from_ids(include_ids=liga128_ids())
 
 
+XG_WAIT_DAYS = 3  # so lange darf ein beendetes Spiel noch auf sein xG warten
+XG_FULL = 0.9  # ab diesem Anteil gilt eine Liga als „hat immer xG“
+XG_PARTIAL = 0.3
+
+
 def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     # Nur wirklich beendete Spiele (kein Live 0:0) — neueste zuerst
     games = conn.execute(
         """
-        SELECT home_ft_result, away_ft_result, calculated_xg_home, calculated_xg_away
+        SELECT home_ft_result, away_ft_result, calculated_xg_home, calculated_xg_away,
+               julianday('now') - julianday(date) AS age_days
         FROM games
         WHERE league_id=? AND season_year=?
           AND home_ft_result IS NOT NULL AND away_ft_result IS NOT NULL
@@ -201,7 +207,17 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     total_all = len(games)
     totals = []
     xg_totals: List[Optional[float]] = []
+    # xG-Abdeckung: Spiele älter als XG_WAIT_DAYS zählen; jüngere ohne xG = „ausstehend“
+    xg_old_n = xg_old_with = xg_pending = 0
     for g in games:
+        age = g["age_days"]
+        has_xg = g["calculated_xg_home"] is not None and g["calculated_xg_away"] is not None
+        if age is not None and age <= XG_WAIT_DAYS:
+            if not has_xg:
+                xg_pending += 1
+        else:
+            xg_old_n += 1
+            xg_old_with += 1 if has_xg else 0
         h, a = g["home_ft_result"], g["away_ft_result"]
         if h is None or a is None:
             continue
@@ -240,6 +256,7 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     pairs = [(t, x) for t, x in zip(totals, xg_totals) if x is not None]
     out["goals_pg"] = round(sum(totals) / n, 2) if n else None
     out["xg_n"] = len(pairs)
+    out["xg_old_n"], out["xg_old_with"], out["xg_pending"] = xg_old_n, xg_old_with, xg_pending
     out["xg_pg"] = out["goals_xg_pg"] = out["goals_minus_xg"] = None
     out["xg_bad"] = False
     if len(pairs) >= 10:  # weniger Spiele mit xG: zu zufällig
@@ -296,6 +313,7 @@ def enrich_league(
         cur_xg: List[Optional[float]] = []
         hist_totals: List[List[float]] = []
         cur_st: Dict[str, Any] = {}
+        prev_st: Dict[str, Any] = {}
 
         for y in years:
             st = league_year_stats(conn, lid, int(y))
@@ -304,6 +322,8 @@ def enrich_league(
                 cur_totals, cur_xg = st.get("_totals") or [], st.get("_xg") or []
             elif int(y) < int(CURRENT_YEAR) and st.get("_totals"):
                 hist_totals.append(st["_totals"])
+                if int(y) == int(CURRENT_YEAR) - 1:
+                    prev_st = st
             row[f"games_{y}"] = st.get("total", 0)
             for key in (
                 "over25",
@@ -345,8 +365,20 @@ def enrich_league(
         avg_and_diff(hist_vals_35, "over35_2026")
         avg_and_diff(hist_vals_45, "over45_2026")
         row.update(league_forecast.forecast(cur_totals, cur_xg, hist_totals))
-        for k in ("goals_pg", "xg_pg", "goals_xg_pg", "goals_minus_xg", "xg_n", "xg_bad"):
+        for k in ("goals_pg", "xg_pg", "goals_xg_pg", "goals_minus_xg", "xg_n", "xg_bad", "xg_pending"):
             row[k] = cur_st.get(k)
+        # xG-Abdeckung: aktuelle Saison, bei < 20 Spielen zusätzlich die Vorsaison
+        old_n, old_with = cur_st.get("xg_old_n") or 0, cur_st.get("xg_old_with") or 0
+        if old_n < 20:
+            old_n += prev_st.get("xg_old_n") or 0
+            old_with += prev_st.get("xg_old_with") or 0
+        cov = old_with / old_n if old_n else None
+        row["xg_cov"] = round(cov * 100, 1) if cov is not None else None
+        row["xg_class"] = (
+            "none" if cov is None or cov < XG_PARTIAL else "full" if cov >= XG_FULL else "partial"
+        )
+        if row.get("xg_bad"):
+            row["xg_class"] = "bad"
         return row
     finally:
         if own_conn and conn is not None:

@@ -2178,3 +2178,7 @@ code {
 .auto-strategy .auto-row select { width: auto; }
 .auto-strategy input.auto-num { width: 4.5rem; }
 .auto-strategy td input[type='checkbox'] { width: auto; margin: 0; }
+
+/* Ligen: xG nur teilweise / noch ausstehend */
+.xg-partial { opacity: 0.55; font-style: italic; }
+.xg-pending { color: var(--muted); font-size: 0.75rem; }
