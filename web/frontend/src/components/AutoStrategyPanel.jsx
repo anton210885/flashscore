@@ -460,8 +460,7 @@ export default function AutoStrategyPanel({ filters, onApply }) {
   return (
     <div className="auto-strategy">
       <p className="muted">
-        Nutzt alle Filter von oben (Liga, Saison, Glicko, xG …) — nur die Quotengrenzen der gewählten Dimensionen werden
-        ersetzt. Quote: <strong>{filters.odds_type === 'opening' ? 'Opening' : 'Closing'}</strong>.
+        Nutzt die Basis-Filter oben — nur die Quotengrenzen der gewählten Dimensionen werden ersetzt. Quote: <strong>{filters.odds_type === 'opening' ? 'Opening' : 'Closing'}</strong>.
       </p>
 
       <section className="strat-card auto-config">

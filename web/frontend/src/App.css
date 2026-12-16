@@ -2182,3 +2182,10 @@ code {
 /* Ligen: xG nur teilweise / noch ausstehend */
 .xg-partial { opacity: 0.55; font-style: italic; }
 .xg-pending { color: var(--muted); font-size: 0.75rem; }
+
+/* Auto-Strategie-Seite: Basis-Filter */
+.auto-page .auto-row label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
+.auto-page .auto-row input[type='radio'] { width: auto; margin: 0; }
+.auto-page .auto-row select { width: auto; }
+.auto-page .auto-row input.auto-text { width: 9rem; }
+.auto-page .auto-row input[type='date'] { width: auto; }

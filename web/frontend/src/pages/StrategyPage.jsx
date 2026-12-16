@@ -26,7 +26,6 @@ import {
 } from '../strategyPresetsStore'
 import { metricName, withMetricNames, TEAM_FEATURE_KEYS } from '../metricNames'
 import MatchParamsPanel from '../components/MatchParamsPanel'
-import AutoStrategyPanel from '../components/AutoStrategyPanel'
 import StrategyHover, { fromHistory } from '../components/StrategyHover'
 import { fmtDay, historyTitle } from '../strategyChanges'
 import {
@@ -301,6 +300,9 @@ const BUCKET_METRICS = withMetricNames([
   ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
+/** Auto-Strategie → „Als Strategie übernehmen“: Filter hier ablegen, Strategie-Seite übernimmt und analysiert */
+export const STRATEGY_APPLY_KEY = 'fs-strategy-apply'
+
 const DEFAULTS = {
   market_over: true,
   odds_type: 'closing',
@@ -463,6 +465,20 @@ export default function StrategyPage() {
     if (prev?.rankReport?.ok) setRankReport(prev.rankReport)
     if (prev?.filters && typeof prev.filters === 'object') {
       setFilters((f) => ({ ...DEFAULTS, ...prev.filters }))
+    }
+    const applied = sessionStorage.getItem(STRATEGY_APPLY_KEY)
+    if (applied) {
+      sessionStorage.removeItem(STRATEGY_APPLY_KEY)
+      try {
+        const next = { ...DEFAULTS, ...JSON.parse(applied) }
+        setFilters(next)
+        setFiltersOpen(true)
+        setTab('analyse')
+        setPresetMsg('Filter aus Auto-Strategie übernommen — Analyse läuft.')
+        run(next)
+      } catch {
+        /* ungültig: ignorieren */
+      }
     }
     const onPresets = () => setPresets(listStrategyPresets())
     window.addEventListener('strategy-presets', onPresets)
@@ -1317,27 +1333,12 @@ export default function StrategyPage() {
               Bevorstehende
               {upcoming?.skipped ? ' (—)' : upcoming?.ok ? ` (${upcoming.n})` : ''}
             </button>
-            <button type="button" className={tab === 'auto' ? 'active' : ''} onClick={() => setTab('auto')}>
-              Auto-Strategie
-            </button>
           </div>
         </div>
 
-        {!data?.ok && tab !== 'upcoming' && tab !== 'corr' && tab !== 'metrics' && tab !== 'auto' ? (
+        {!data?.ok && tab !== 'upcoming' && tab !== 'corr' && tab !== 'metrics' ? (
           <p className="muted">Filter setzen → „Analysieren“ — füllt Analyse (ROI/Ausgänge), Metriken (Glicko) und Tabellen.</p>
         ) : null}
-
-        {/* bleibt gemountet, damit Ergebnisse beim Tab-Wechsel erhalten bleiben */}
-        <div hidden={tab !== 'auto'}>
-          <AutoStrategyPanel
-            filters={filters}
-            onApply={(patch) => {
-              const next = { ...filters, ...patch }
-              setFilters(next)
-              run(next)
-            }}
-          />
-        </div>
 
         {tab === 'corr' ? (
           <>
@@ -2172,3 +2173,5 @@ export default function StrategyPage() {
     </div>
   )
 }
+
+export const STRATEGY_DEFAULTS = DEFAULTS

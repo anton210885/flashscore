@@ -6,6 +6,7 @@ import SstatsParamsPage from './pages/SstatsParamsPage'
 import GamesPage from './pages/GamesPage'
 import StatsPage from './pages/StatsPage'
 import StrategyPage from './pages/StrategyPage'
+import AutoStrategyPage from './pages/AutoStrategyPage'
 import FeaturesPage from './pages/FeaturesPage'
 import SettingsPage from './pages/SettingsPage'
 import VerificationPage from './pages/VerificationPage'
@@ -41,6 +42,7 @@ export default function App() {
           <NavLink to="/ligen">Ligen</NavLink>
           <NavLink to="/games">Spiele</NavLink>
           <NavLink to="/strategy">Strategie</NavLink>
+          <NavLink to="/auto-strategy">Auto-Strategie</NavLink>
           <NavLink to="/verification">Verifikation</NavLink>
           <NavLink to="/assistant">Wett-Assistent</NavLink>
           <NavLink to="/ml">Machine Learning</NavLink>
@@ -67,6 +69,7 @@ export default function App() {
         <Route path="/ligen/*" element={<LeaguesPage />} />
         <Route path="/games" element={<GamesPage />} />
         <Route path="/strategy" element={<StrategyPage />} />
+        <Route path="/auto-strategy" element={<AutoStrategyPage />} />
         <Route path="/verification" element={<VerificationPage />} />
         <Route path="/assistant" element={<AssistantPage />} />
         <Route path="/ml" element={<MLPage />} />
