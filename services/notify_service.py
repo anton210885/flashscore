@@ -238,11 +238,75 @@ def _weather_line(row: Dict[str, Any]) -> Optional[str]:
     return " · ".join(parts) + src
 
 
+def strategy_form(conn: sqlite3.Connection, strategy_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """Ganze Strategie (Backtest über alle vergangenen Spiele, bei jeder Verifikationsrunde aktualisiert):
+    Wetten, Profit, ROI, laufende Serie, Max-Serie, Median-Serie (ab 2 Spielen), letzte 5."""
+    import json
+
+    ids = sorted({str(s) for s in strategy_ids if s})
+    out: Dict[str, Dict[str, Any]] = {}
+    if not ids:
+        return out
+    ph = ",".join("?" * len(ids))
+    for sid, hist in conn.execute(
+        f"SELECT strategy_id, history_json FROM verification_strategy_stats WHERE strategy_id IN ({ph})", ids
+    ):
+        try:
+            h = json.loads(hist or "null") or {}
+        except ValueError:
+            continue
+        if not h:
+            continue
+        cw, cl = int(h.get("current_winning_streak") or 0), int(h.get("current_losing_streak") or 0)
+        out[sid] = {
+            "n": int(h.get("n_bets") or 0),
+            "profit": float(h.get("profit") or 0.0),
+            "roi": h.get("roi_pct"),
+            "streak": cw if cw else -cl,
+            "max_win": int(h.get("max_winning_streak") or 0),
+            "max_loss": int(h.get("max_losing_streak") or 0),
+            "med_win": h.get("median_winning_streak_2"),
+            "med_loss": h.get("median_losing_streak_2"),
+            "last5": "".join("✅" if x else "❌" for x in (h.get("last_results") or [])),
+        }
+    return out
+
+
+def _form_line(row: Dict[str, Any]) -> Optional[str]:
+    """Strategie gesamt (Backtest): Profit, ROI, laufende Serie, Max- und Median-Serie, letzte 5."""
+    f = row.get("form")
+    if not f or not f.get("n"):
+        return None
+
+    def num(v: Any, d: int = 1) -> str:
+        return "—" if v is None else f"{float(v):+.{d}f}".replace(".", ",")
+
+    def m(v: Any) -> str:
+        return "—" if v is None else f"{float(v):g}".replace(".", ",")
+
+    icon = "📈" if f["profit"] > 0 else "📉"
+    s = f["streak"]
+    serie = f"Serie {s}× ✅ positiv" if s > 0 else f"Serie {-s}× ❌ negativ" if s < 0 else "Serie —"
+    last = f" · letzte {len(f['last5'])}: {f['last5']}" if f.get("last5") else ""
+    return (
+        f"{icon} Strategie gesamt: {f['n']} Wetten · Profit <b>{num(f['profit'], 2)} E</b> (ROI {num(f['roi'])} %)\n"
+        f"{serie}{last}\n"
+        f"Max-Serie ✅ {f['max_win']} / ❌ {f['max_loss']} · Median (ab 2) ✅ {m(f['med_win'])} / ❌ {m(f['med_loss'])}"
+    )
+
+
 def _with_weather(conn: sqlite3.Connection, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Wetter + bisherige Form der Strategie an die Treffer hängen."""
     try:
         from services import weather_service
 
         weather_service.attach(conn, rows)
+    except Exception:
+        pass
+    try:
+        form = strategy_form(conn, (r.get("strategy_id") for r in rows))
+        for r in rows:
+            r["form"] = form.get(str(r.get("strategy_id")))
     except Exception:
         pass
     return rows
@@ -255,6 +319,7 @@ def message(row: Dict[str, Any]) -> str:
         f"🆕 <b>Swisslos eröffnet:</b> {e(row['home'] or '')} – {e(row['away'] or '')}",
         f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
+        _form_line(row),
         f"Swisslos <b>{_odds(row['sl_odds'])}</b> (Strategie-Quote {_odds(our)})",
         _weather_line(row),
         _copy_line(row),
@@ -273,6 +338,7 @@ def hit_message(row: Dict[str, Any]) -> str:
         f"🎯 <b>Neuer Treffer:</b> {e(row['home'] or '')} – {e(row['away'] or '')}",
         f"{_fmt_time(row['date'])} · {e(row['country'] or '')} {e(row['league'] or '')}".strip(),
         f"Strategie <b>{e(row['strategy_name'] or row['strategy_id'])}</b> · {e(row['market'])}",
+        _form_line(row),
         f"Quote <b>{_odds(our)}</b> ({'Opening' if row['odds_type'] == 'opening' else 'Closing'}, Marktquote)",
         "Swisslos: noch keine Quote" if row.get("in_swisslos") else "Swisslos: Liga nicht im Angebot",
         _weather_line(row),

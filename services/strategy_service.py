@@ -991,7 +991,13 @@ def compute_streaks(results: List[Dict[str, Any]]) -> Dict[str, Any]:
             cur_win = 0
     all_losing = losing + ([cur_lose] if cur_lose else [])
     all_winning = winning + ([cur_win] if cur_win else [])
+    real_losing = [x for x in all_losing if x >= 2]  # „echte“ Serien ab 2 Spielen
+    real_winning = [x for x in all_winning if x >= 2]
+    last = [1 if (_f(r.get("profit")) or 0) > 0 else 0 for r in ordered if _f(r.get("profit")) is not None][-5:]
     return {
+        "median_losing_streak_2": statistics.median(real_losing) if real_losing else None,
+        "median_winning_streak_2": statistics.median(real_winning) if real_winning else None,
+        "last_results": last,
         "max_losing_streak": max(all_losing, default=0),
         "max_winning_streak": max(all_winning, default=0),
         "current_losing_streak": cur_lose,

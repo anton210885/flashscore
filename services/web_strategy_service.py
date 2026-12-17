@@ -1058,6 +1058,9 @@ def history_stats(m: Dict[str, Any]) -> Dict[str, Any]:
         "n_winning_streaks": int(m.get("n_winning_streaks") or 0),
         "current_losing_streak": int(m.get("current_losing_streak") or 0),
         "current_winning_streak": int(m.get("current_winning_streak") or 0),
+        "median_losing_streak_2": m.get("median_losing_streak_2"),
+        "median_winning_streak_2": m.get("median_winning_streak_2"),
+        "last_results": m.get("last_results") or [],
     }
 
 
