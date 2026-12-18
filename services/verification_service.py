@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from services import strategy_presets_service as presets_svc
 from services import strategy_service as strat
@@ -68,6 +68,8 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(verification_strategy_stats)")}
     if "history_json" not in cols:
         conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN history_json TEXT")
+    if "seq_json" not in cols:  # Backtest-Abfolge [[Zeit, Profit], …] für den Serien-Status
+        conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN seq_json TEXT")
     bet_cols = {r[1] for r in conn.execute("PRAGMA table_info(verification_bets)")}
     if "strategy_version" not in bet_cols:
         conn.execute("ALTER TABLE verification_bets ADD COLUMN strategy_version INTEGER")
@@ -75,6 +77,107 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     if "void_reason" not in bet_cols:
         conn.execute("ALTER TABLE verification_bets ADD COLUMN void_reason TEXT")
     conn.commit()
+
+
+# ── Serien-Status: Serie der Strategie direkt vor einem Spiel, relativ zu ihren eigenen Serien ──
+STATUS_GROUPS = (
+    ("lauf", "🟢 Lauf", "nach Gewinn(en)"),
+    ("normal", "⚪ Normal", "1 bis Median-Verlustserie"),
+    ("erhoeht", "🟡 Erhöht", "über Median bis ~75 % der Max-Serie"),
+    ("kritisch", "🔴 Kritisch", "ab ~75 % der Max-Serie"),
+    ("rekord", "⚫ Rekord", "länger als die bisherige Max-Serie"),
+)
+STATUS_LABEL = {k: lab for k, lab, _ in STATUS_GROUPS}
+SEQ_KEEP = 3000
+
+
+def status_group(streak: Optional[int], med_loss: Any, max_loss: Any) -> Optional[str]:
+    """streak > 0: Gewinne in Folge, < 0: Niederlagen in Folge (vor dem Spiel)."""
+    import math
+
+    if not streak:
+        return None
+    if streak > 0:
+        return "lauf"
+    k = -int(streak)
+    m = float(med_loss) if med_loss else 2.0
+    mx = int(max_loss or 0)
+    if mx and k > mx:
+        return "rekord"
+    if k <= m:
+        return "normal"
+    if k <= max(m, math.ceil(0.75 * mx)):
+        return "erhoeht"
+    return "kritisch"
+
+
+def _epoch(d: Any) -> Optional[float]:
+    try:
+        x = datetime.fromisoformat(str(d).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if x.tzinfo is None:
+        x = x.replace(tzinfo=timezone.utc)
+    return x.timestamp()
+
+
+def _seq_and_status_stats(results: List[Dict[str, Any]], med_loss: Any = None, max_loss: Any = None) -> Tuple[List, Dict[str, Any]]:
+    """Abfolge (Zeit, Profit) + ROI je Status-Gruppe über den ganzen Backtest.
+
+    Ohne Rückblick: Für jedes Spiel gelten Median/Max nur aus den Serien, die davor schon
+    abgeschlossen waren (sonst endet jede „kritische“ Serie zwangsläufig bald — geschönt).
+    """
+    import statistics
+
+    seq = sorted(
+        ((t, float(r["profit"])) for r in results if r.get("profit") is not None and (t := _epoch(r.get("date"))) is not None),
+        key=lambda x: x[0],
+    )
+    agg: Dict[str, List[float]] = {}
+    streak = 0
+    losing_runs: List[int] = []  # abgeschlossene Verlustserien bis hierher
+    i = 0
+    while i < len(seq):  # Spiele zur gleichen Zeit kennen ihre Ergebnisse gegenseitig nicht
+        j = i
+        while j < len(seq) and seq[j][0] == seq[i][0]:
+            j += 1
+        if len(losing_runs) >= 5:  # erst ab ein paar Serien ist Median/Max aussagekräftig
+            real = [x for x in losing_runs if x >= 2]
+            g = status_group(streak, statistics.median(real) if real else None, max(losing_runs))
+            if g:
+                for _, p in seq[i:j]:
+                    agg.setdefault(g, []).append(p)
+        for _, p in seq[i:j]:
+            win = p > 0
+            if win and streak < 0:
+                losing_runs.append(-streak)
+            streak = (streak + 1 if streak > 0 else 1) if win else (streak - 1 if streak < 0 else -1)
+        i = j
+    by = {
+        g: {"n": len(v), "profit": round(sum(v), 2), "roi_pct": round(sum(v) / len(v) * 100, 2)}
+        for g, v in agg.items()
+    }
+    return [[int(t), round(p, 3)] for t, p in seq[-SEQ_KEEP:]], by
+
+
+def _streak_index(seq: List[List[float]]) -> Tuple[List[float], List[int]]:
+    """Zeiten + Serie nach jedem Spiel (für schnelles Nachschlagen)."""
+    ts, after, streak = [], [], 0
+    for t, p in seq:
+        win = p > 0
+        streak = (streak + 1 if streak > 0 else 1) if win else (streak - 1 if streak < 0 else -1)
+        ts.append(t)
+        after.append(streak)
+    return ts, after
+
+
+def _streak_before(index: Tuple[List[float], List[int]], t: Optional[float]) -> int:
+    """Serie aus allen Backtest-Spielen, die vor Zeitpunkt t angepfiffen wurden."""
+    import bisect
+
+    ts, after = index
+    i = len(ts) if t is None else bisect.bisect_left(ts, t)
+    return after[i - 1] if i else 0
 
 
 def _now() -> str:
@@ -205,8 +308,9 @@ def record_upcoming(conn: sqlite3.Connection, presets: List[Dict[str, Any]]) -> 
         version = int(p.get("version") or 1)
         if not sid:
             continue
+        buf: List[Dict[str, Any]] = []
         try:
-            a = web_strat.analyze(filters, limit_results=200)
+            a = web_strat.analyze(filters, limit_results=200, collect_results_out=buf)
         except Exception as e:
             stats["errors"].append(f"{name}: {e}")
             continue
@@ -215,21 +319,25 @@ def record_upcoming(conn: sqlite3.Connection, presets: List[Dict[str, Any]]) -> 
             continue
         stats["strategies"] += 1
         m = a.get("metrics") or {}
+        hist = web_strat.history_stats(m)
+        seq, by_status = _seq_and_status_stats(buf, hist.get("median_losing_streak_2"), hist.get("max_losing_streak"))
+        hist["by_status"] = by_status
         conn.execute(
             """
             INSERT INTO verification_strategy_stats
-                (strategy_id, strategy_name, backtest_n, backtest_roi, history_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (strategy_id, strategy_name, backtest_n, backtest_roi, history_json, seq_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(strategy_id) DO UPDATE SET
                 strategy_name = excluded.strategy_name,
                 backtest_n = excluded.backtest_n,
                 backtest_roi = excluded.backtest_roi,
                 history_json = excluded.history_json,
+                seq_json = excluded.seq_json,
                 updated_at = excluded.updated_at
             """,
             (
                 sid, name, int(m.get("n") or 0), m.get("roi_pct"),
-                json.dumps(web_strat.history_stats(m)), now,
+                json.dumps(hist), json.dumps(seq), now,
             ),
         )
         up = a.get("upcoming") or {}
@@ -417,6 +525,14 @@ def report(
     ]
     league_of = swisslos.league_ids_for_games(conn, (b["game_id"] for b in bets))
     placed = {r["bet_id"]: dict(r) for r in conn.execute("SELECT * FROM placed_bets")}
+    status_info: Dict[str, Dict[str, Any]] = {}
+    for sid_, hj, sj in conn.execute("SELECT strategy_id, history_json, seq_json FROM verification_strategy_stats"):
+        try:
+            h, sq = json.loads(hj or "null") or {}, json.loads(sj or "null") or []
+        except ValueError:
+            continue
+        if sq:
+            status_info[sid_] = {"idx": _streak_index(sq), "med": h.get("median_losing_streak_2"), "max": h.get("max_losing_streak")}
     sl_odds = swisslos_odds_service.odds_for_games(conn, (b["game_id"] for b in bets))
     by_preset = {p.get("id"): p for p in presets or [] if p.get("id")}
     for b in bets:
@@ -441,6 +557,13 @@ def report(
             else ("gewonnen" if b["won"] == 1 else "verloren")
         )
         b["live"] = _live_info(conn, b) if b["settled_at"] is None else None
+        st = status_info.get(b["strategy_id"])
+        if st:
+            streak = _streak_before(st["idx"], _epoch(b["date"]))
+            b["series_before"] = streak
+            b["series_status"] = status_group(streak, st["med"], st["max"])
+        else:
+            b["series_before"] = b["series_status"] = None
         page = (sl_odds.get(int(b["game_id"])) or {}).get("sporttip_page")
         b["sporttip_url"] = f"{SPORTTIP_URL}/{page}" if page else None
         # Selbst bei Swisslos gesetzt: echte Quote + Einsatz → echter Gewinn/Verlust

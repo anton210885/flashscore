@@ -269,6 +269,10 @@ def strategy_form(conn: sqlite3.Connection, strategy_ids: Iterable[str]) -> Dict
             "med_loss": h.get("median_losing_streak_2"),
             "last5": "".join("✅" if x else "❌" for x in (h.get("last_results") or [])),
         }
+        from services import verification_service as verif
+
+        g = verif.status_group(out[sid]["streak"], out[sid]["med_loss"], out[sid]["max_loss"])
+        out[sid]["status"] = verif.STATUS_LABEL.get(g) if g else None
     return out
 
 
@@ -288,6 +292,8 @@ def _form_line(row: Dict[str, Any]) -> Optional[str]:
     s = f["streak"]
     serie = f"Serie {s}× ✅ positiv" if s > 0 else f"Serie {-s}× ❌ negativ" if s < 0 else "Serie —"
     last = f" · letzte {len(f['last5'])}: {f['last5']}" if f.get("last5") else ""
+    if f.get("status"):
+        serie += f" · Status <b>{f['status']}</b>"
     return (
         f"{icon} Strategie gesamt: {f['n']} Wetten · Profit <b>{num(f['profit'], 2)} E</b> (ROI {num(f['roi'])} %)\n"
         f"{serie}{last}\n"

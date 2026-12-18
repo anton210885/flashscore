@@ -116,6 +116,37 @@ const SORTS = {
 
 /** Status „alle“: Tabelle in Live / bevorstehend / beendet gliedern */
 const isLive = (b) => b.status === 'offen' && b.live && ['live', 'finished'].includes(b.live.phase)
+/** Serien-Status: Serie der Strategie direkt vor dem Spiel, relativ zu ihren eigenen Serien (Backtest) */
+const SERIES = [
+  { key: 'lauf', icon: '🟢', label: 'Lauf', text: 'nach Gewinn(en)' },
+  { key: 'normal', icon: '⚪', label: 'Normal', text: '1 bis Median-Verlustserie (Serien ab 2)' },
+  { key: 'erhoeht', icon: '🟡', label: 'Erhöht', text: 'über Median bis ~75 % der Max-Verlustserie' },
+  { key: 'kritisch', icon: '🔴', label: 'Kritisch', text: 'ab ~75 % der Max-Verlustserie' },
+  { key: 'rekord', icon: '⚫', label: 'Rekord', text: 'länger als die bisherige Max-Verlustserie' },
+]
+const SERIES_BY = Object.fromEntries(SERIES.map((g) => [g.key, g]))
+
+function seriesCell(b) {
+  const g = SERIES_BY[b.series_status]
+  const k = b.series_before
+  if (!g || !k) return <span className="muted">—</span>
+  const txt = k > 0 ? `${k}× ✅` : `${-k}× ❌`
+  return (
+    <span title={`${g.label}: ${g.text} — Serie der ganzen Strategie (Backtest) vor diesem Spiel`}>
+      {g.icon} {txt}
+    </span>
+  )
+}
+
+function roiCell(x) {
+  if (!x || !x.n) return <span className="muted">—</span>
+  return (
+    <span className={tone(x.roi_pct)} title={`${x.n} Wetten · Profit ${signed(x.profit)}`}>
+      {signed(x.roi_pct, 1)}% <span className="muted">({x.n})</span>
+    </span>
+  )
+}
+
 const GROUPS = [
   { key: 'live', label: 'Live', test: isLive, sort: SORTS.date_asc },
   { key: 'upcoming', label: 'Bevorstehend', test: (b) => b.status === 'offen' && !isLive(b), sort: SORTS.date_asc },
@@ -175,6 +206,7 @@ export default function VerificationPage() {
   // Alle / nur bei Swisslos gesetzte / nicht gesetzte Wetten (Wett-Assistent „Gesetzt“)
   const [placedFilter, setPlacedFilter] = useState('all')
   const [sortBy, setSortBy] = useState('date_asc')
+  const [seriesFilter, setSeriesFilter] = useState('')
 
   const load = useCallback(() => {
     setLoading(true)
@@ -295,10 +327,25 @@ export default function VerificationPage() {
   }, [marketBets])
   const bets = useMemo(() => {
     const rows = marketBets.filter(
-      (b) => (!strategy || b.strategy_id === strategy) && (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))),
+      (b) =>
+        (!strategy || b.strategy_id === strategy) &&
+        (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))) &&
+        (!seriesFilter || b.series_status === seriesFilter),
     )
     return [...rows].sort(SORTS[sortBy])
-  }, [marketBets, strategy, status, sortBy])
+  }, [marketBets, strategy, status, sortBy, seriesFilter])
+  // ROI je Serien-Status: Backtest (ganze Strategie) und Verifikation (abgerechnete Wetten, aktuelle Filter)
+  const seriesStats = useMemo(() => {
+    const out = {}
+    for (const b of marketBets) {
+      if (!isCounted(b) || !b.series_status) continue
+      const s = ((out[b.strategy_id] ||= {})[b.series_status] ||= { n: 0, profit: 0 })
+      s.n += 1
+      s.profit += Number(b.profit) || 0
+    }
+    for (const byG of Object.values(out)) for (const s of Object.values(byG)) s.roi_pct = (s.profit / s.n) * 100
+    return out
+  }, [marketBets])
   // Eine Strategie gewählt: live, bevorstehende und beendete Spiele zusammen zeigen
   const pickStrategy = (id) => {
     setStrategy(id)
@@ -513,6 +560,54 @@ export default function VerificationPage() {
         </div>
       )}
 
+      {summary.length ? (
+        <details className="series-stats" style={{ marginTop: '0.75rem' }}>
+          <summary>
+            <strong>Serien-Status</strong> — ROI je Lage vor dem Spiel (Backtest der ganzen Strategie / Verifikation)
+          </summary>
+          <p className="muted" style={{ margin: '0.4rem 0' }}>
+            Status = Serie der ganzen Strategie direkt vor dem Spiel, gemessen an ihren eigenen Serien:{' '}
+            {SERIES.map((g) => `${g.icon} ${g.label} (${g.text})`).join(' · ')}. Der Status sagt das nächste Spiel nicht
+            voraus — er zeigt, wie ungewöhnlich die aktuelle Pechsträhne ist.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th rowSpan={2}>Strategie</th>
+                  {SERIES.map((g) => (
+                    <th key={g.key} colSpan={2} className="num" style={{ textAlign: 'center' }} title={g.text}>
+                      {g.icon} {g.label}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  {SERIES.map((g) => [
+                    <th key={`${g.key}-bt`} className="num" title="Backtest: alle vergangenen Spiele der Strategie">Backtest</th>,
+                    <th key={`${g.key}-fw`} className="num" title="Verifikation: abgerechnete Wetten (aktuelle Filter oben)">Verif.</th>,
+                  ])}
+                </tr>
+              </thead>
+              <tbody>
+                {summary.map((s) => {
+                  const bt = summaryById[s.strategy_id]?.backtest?.by_status || {}
+                  const fw = seriesStats[s.strategy_id] || {}
+                  return (
+                    <tr key={s.strategy_id}>
+                      <td>{s.strategy}</td>
+                      {SERIES.map((g) => [
+                        <td key={`${g.key}-bt`} className="num">{roiCell(bt[g.key])}</td>,
+                        <td key={`${g.key}-fw`} className="num">{roiCell(fw[g.key])}</td>,
+                      ])}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+
       <div className="toolbar" style={{ marginTop: '1rem' }}>
         <label>
           Strategie{' '}
@@ -543,6 +638,17 @@ export default function VerificationPage() {
             <option value="gewonnen">gewonnen</option>
             <option value="verloren">verloren</option>
             <option value="storniert">storniert (verschoben/abgesagt)</option>
+          </select>
+        </label>
+        <label title="Serie der ganzen Strategie direkt vor dem Spiel">
+          Serie vorher{' '}
+          <select value={seriesFilter} onChange={(e) => setSeriesFilter(e.target.value)}>
+            <option value="">alle</option>
+            {SERIES.map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.icon} {g.label} — {g.text}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -586,6 +692,9 @@ export default function VerificationPage() {
                 {isSL ? 'Pinnacle' : 'Swisslos'}
               </th>
               <th>Strategie</th>
+              <th title="Serie der ganzen Strategie (Backtest) direkt vor diesem Spiel — Farbe: Lage gemessen an ihren eigenen Serien">
+                Serie vorher
+              </th>
               <th className="num">Ergebnis</th>
               <th>Status</th>
               <th className="num">Profit</th>
@@ -595,7 +704,7 @@ export default function VerificationPage() {
             {tableRows.map(({ bet: b, group, count }) =>
               group ? (
                 <tr key={`g-${group.key}`} className="group-row">
-                  <td colSpan={12}>
+                  <td colSpan={13}>
                     {group.label} ({count})
                   </td>
                 </tr>
@@ -642,6 +751,7 @@ export default function VerificationPage() {
                     </span>
                   ) : null}
                 </td>
+                <td>{seriesCell(b)}</td>
                 <td className="num">
                   {b.home_score == null ? '—' : `${b.home_score}:${b.away_score}`}
                 </td>
