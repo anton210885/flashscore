@@ -788,6 +788,17 @@ class LivePipelineService:
             stats["errors"] += 1
             self.log(f"results: Verifikation-Abrechnung fehlgeschlagen: {e}")
 
+        # 3b) Telegram: Meldungen zu fertigen Spielen gleich löschen (nicht erst beim stündlichen Lauf)
+        try:
+            from services import notify_service, telegram_service
+
+            if telegram_service.configured():
+                c = notify_service.cleanup(conn, log=self.log)
+                if any(c.values()):
+                    self.log(f"telegram: aufgeräumt {c}")
+        except Exception as e:
+            self.log(f"telegram: Aufräumen fehlgeschlagen: {e}")
+
         # 4) Tabellen nachziehen
         try:
             stats["tables_refreshed"] = self._refresh_tables()

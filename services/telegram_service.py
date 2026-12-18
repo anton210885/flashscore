@@ -57,10 +57,30 @@ def bot_username() -> Optional[str]:
     return name
 
 
-def send(chat_id: Any, text: str) -> None:
-    _call(
+def send(chat_id: Any, text: str, silent: bool = False) -> Optional[int]:
+    """Nachricht senden; gibt die message_id zurück (zum späteren Löschen/Bearbeiten)."""
+    res = _call(
         "sendMessage",
         chat_id=chat_id,
+        text=text,
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+        disable_notification=silent,
+    )
+    return (res or {}).get("message_id") if isinstance(res, dict) else None
+
+
+def delete(chat_id: Any, message_id: int) -> None:
+    """Eigene Nachricht löschen — Telegram erlaubt das nur bis 48 h nach dem Senden."""
+    _call("deleteMessage", chat_id=chat_id, message_id=int(message_id))
+
+
+def edit(chat_id: Any, message_id: int, text: str) -> None:
+    """Eigene Nachricht ersetzen (ohne Zeitlimit)."""
+    _call(
+        "editMessageText",
+        chat_id=chat_id,
+        message_id=int(message_id),
         text=text,
         parse_mode="HTML",
         disable_web_page_preview=True,

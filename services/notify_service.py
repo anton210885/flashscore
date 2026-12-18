@@ -7,6 +7,8 @@ offener Strategie-Treffer in der Verifikation steht UND Swisslos eine Quote für
 from __future__ import annotations
 
 import html
+import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -67,6 +69,13 @@ _lock = threading.Lock()
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
+    # Für das Aufräumen nach dem Spiel: wohin gesendet, welche Nachricht, wann erledigt
+    for table in ("notify_sent", "notify_sent_hits"):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col, typ in (("chat_id", "INTEGER"), ("message_id", "INTEGER"), ("cleaned_at", "TEXT"), ("text", "TEXT")):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    conn.commit()
 
 
 def _now() -> str:
@@ -318,6 +327,49 @@ def _with_weather(conn: sqlite3.Connection, rows: List[Dict[str, Any]]) -> List[
     return rows
 
 
+# ── Bahigo ──────────────────────────────────────────────────────────
+# Bahigos Spiel-Seiten haben interne Kennungen, die nur über die (bot-geschützte) Schnittstelle zu bekommen
+# sind. Darum nur ein Link auf Bahigos eigene Suche mit dem markantesten Wort der Teamnamen — der Server
+# ruft Bahigo dabei nie auf, du öffnest den Link selbst. Adresse wechselt ab und zu → BAHIGO_URL in der .env.
+_BAHIGO_STOP = {
+    "fc", "sc", "ac", "afc", "cf", "cd", "ud", "sd", "sv", "fk", "nk", "sk", "if", "bk", "ik", "ff", "aik", "hjk",
+    "club", "city", "united", "town", "real", "sporting", "athletic", "atletico", "deportivo", "olympique",
+    "racing", "dinamo", "dynamo", "union", "spvgg", "borussia", "rovers", "wanderers", "women", "reserves",
+    "calcio", "football", "futbol", "clube", "esporte", "sport", "sports", "kickers",
+    "hapoel", "maccabi", "ironi", "beitar", "bnei",
+}
+
+
+def _ascii(w: str) -> str:
+    """Göteborg → Goteborg, Kasımpaşa → Kasimpasa (Wettanbieter schreiben Namen oft ohne Akzente)."""
+    import unicodedata
+
+    w = w.replace("ı", "i").replace("ø", "o").replace("Ø", "O").replace("ß", "ss").replace("æ", "ae").replace("đ", "d")
+    return "".join(ch for ch in unicodedata.normalize("NFKD", w) if not unicodedata.combining(ch))
+
+
+def bahigo_term(home: str, away: str) -> str:
+    """Längstes markantes Wort beider Teams (ohne Kürzel wie FC/SV und Allerweltswörter), bei Gleichstand Heim."""
+    best = ""
+    for name in (home or "", away or ""):
+        for w in re.findall(r"[^\W\d_]+", name):
+            w = _ascii(w)
+            if len(w) >= 4 and w.lower() not in _BAHIGO_STOP and len(w) > len(best):
+                best = w
+    return best or _ascii(((home or away or "").split() or [""])[0])
+
+
+def bahigo_url(home: str, away: str) -> str:
+    from urllib.parse import quote
+
+    base = (os.environ.get("BAHIGO_URL") or "https://m.bahigo108.com").rstrip("/")
+    return f"{base}/#de/sports/search/{quote(bahigo_term(home, away))}"
+
+
+def _bahigo_link(row: Dict[str, Any]) -> str:
+    return f'<a href="{html.escape(bahigo_url(row.get("home"), row.get("away")))}">Bei Bahigo suchen</a>'
+
+
 def message(row: Dict[str, Any]) -> str:
     e = html.escape
     our = (row["odds_opening"] if row["odds_type"] == "opening" else row["odds_closing"]) or row["odds_first"]
@@ -331,8 +383,10 @@ def message(row: Dict[str, Any]) -> str:
         _copy_line(row),
     ]
     lines = [l for l in lines if l]
+    links = [_bahigo_link(row)]
     if row.get("sporttip_page"):
-        lines.append(f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
+        links.insert(0, f'<a href="{e(sl_odds_url(row["sporttip_page"]))}">Bei Sporttip öffnen</a>')
+    lines.append(" · ".join(links))
     return "\n".join(lines)
 
 
@@ -349,6 +403,7 @@ def hit_message(row: Dict[str, Any]) -> str:
         "Swisslos: noch keine Quote" if row.get("in_swisslos") else "Swisslos: Liga nicht im Angebot",
         _weather_line(row),
         _copy_line(row),
+        _bahigo_link(row),
     ]
     lines = [l for l in lines if l]
     return "\n".join(lines)
@@ -504,17 +559,124 @@ def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[st
     stats["due"] = len(jobs)
     for r, text, table in jobs[:MAX_PER_RUN]:
         try:
-            tg.send(r["chat_id"], text)
+            mid = tg.send(r["chat_id"], text)
         except tg.TelegramError as e:
             stats["errors"] += 1
             if stats["errors"] <= 3:
                 log(f"telegram: Senden fehlgeschlagen: {e}")
             continue
         conn.execute(
-            f"INSERT OR IGNORE INTO {table} (user_id, strategy_id, game_id, market, sent_at) VALUES (?, ?, ?, ?, ?)",
-            (r["user_id"], r["strategy_id"], r["game_id"], r["market"], _now()),
+            f"""INSERT OR IGNORE INTO {table} (user_id, strategy_id, game_id, market, sent_at, chat_id, message_id, text)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (r["user_id"], r["strategy_id"], r["game_id"], r["market"], _now(), r["chat_id"], mid, text),
         )
         conn.commit()
         stats["sent"] += 1
         time.sleep(0.1)
+    try:
+        c = cleanup(conn, log)
+        stats.update({k: v for k, v in c.items() if v})
+    except Exception as e:  # Aufräumen darf das Senden nie stören
+        log(f"telegram: Aufräumen fehlgeschlagen: {e}")
+    return stats
+
+
+DELETE_WITHIN_H = 47  # Telegram: Bots dürfen eigene Nachrichten nur bis 48 h nach dem Senden löschen
+REFRESH_AFTER_H = 44  # offene Meldungen vorher still neu senden, damit sie nach dem Spiel löschbar bleiben
+
+
+def result_line(row: Dict[str, Any]) -> str:
+    """Kurzfassung nach dem Spiel (Ersatz, wenn Löschen nicht mehr erlaubt ist)."""
+    e = html.escape
+    teams = f"{e(row.get('home') or '')} – {e(row.get('away') or '')}"
+    if row.get("void_reason"):
+        return f"⚪ <s>Storniert · {teams} · {e(row['market'])}</s>"
+    score = f"{row.get('home_score')}:{row.get('away_score')}" if row.get("home_score") is not None else ""
+    p = float(row.get("profit") or 0)
+    head = "✅ Gewonnen" if (row.get("won") == 1) else "❌ Verloren"
+    return f"{head} {score} · {teams} · {e(row['market'])} · {f'{p:+.2f}'.replace('.', ',')} E"
+
+
+def cleanup(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[str, int]:
+    """Meldungen zu abgerechneten Spielen löschen; zu alt zum Löschen → auf eine Ergebniszeile kürzen."""
+    ensure_schema(conn)
+    stats = {"deleted": 0, "shortened": 0, "refreshed": 0, "clean_errors": 0}
+    limit = datetime.now() - timedelta(hours=DELETE_WITHIN_H)
+    refresh_before = (datetime.now() - timedelta(hours=REFRESH_AFTER_H)).isoformat(timespec="seconds")
+    for table in ("notify_sent", "notify_sent_hits"):
+        # Spiel noch nicht abgerechnet, Meldung bald zu alt zum Löschen → still neu senden, alte löschen
+        conn.row_factory = sqlite3.Row
+        try:
+            stale = [dict(r) for r in conn.execute(
+                f"""SELECT n.rowid AS rid, n.chat_id, n.message_id, n.text
+                    FROM {table} n
+                    LEFT JOIN verification_bets v ON v.strategy_id = n.strategy_id AND v.game_id = n.game_id
+                         AND v.market = n.market
+                    WHERE n.message_id IS NOT NULL AND n.chat_id IS NOT NULL AND n.cleaned_at IS NULL
+                      AND n.text IS NOT NULL AND n.sent_at < ? AND v.settled_at IS NULL
+                    LIMIT 50""",
+                (refresh_before,),
+            )]
+        finally:
+            conn.row_factory = None
+        for r in stale:
+            try:
+                mid = tg.send(r["chat_id"], r["text"], silent=True)
+            except tg.TelegramError as e:
+                stats["clean_errors"] += 1
+                if stats["clean_errors"] <= 3:
+                    log(f"telegram: Neu-Senden fehlgeschlagen: {e}")
+                continue
+            try:
+                tg.delete(r["chat_id"], r["message_id"])
+            except tg.TelegramError:
+                pass  # schon weg oder nicht mehr löschbar — die neue Meldung gilt
+            conn.execute(
+                f"UPDATE {table} SET message_id = ?, sent_at = ? WHERE rowid = ?", (mid, _now(), r["rid"])
+            )
+            conn.commit()
+            stats["refreshed"] += 1
+            time.sleep(0.05)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = [dict(r) for r in conn.execute(
+                f"""SELECT n.rowid AS rid, n.chat_id, n.message_id, n.sent_at, v.home, v.away, v.market,
+                           v.home_score, v.away_score, v.won, v.profit, v.void_reason
+                    FROM {table} n
+                    JOIN verification_bets v ON v.strategy_id = n.strategy_id AND v.game_id = n.game_id
+                         AND v.market = n.market AND v.settled_at IS NOT NULL
+                    WHERE n.message_id IS NOT NULL AND n.chat_id IS NOT NULL AND n.cleaned_at IS NULL
+                    LIMIT 100"""
+            )]
+        finally:
+            conn.row_factory = None
+        for r in rows:
+            try:
+                sent = datetime.fromisoformat(str(r["sent_at"]))
+            except (TypeError, ValueError):
+                sent = limit - timedelta(hours=1)
+            try:
+                done = False
+                if sent > limit:
+                    try:
+                        tg.delete(r["chat_id"], r["message_id"])
+                        stats["deleted"] += 1
+                        done = True
+                    except tg.TelegramError as e:
+                        if "can't be deleted" not in str(e).lower():
+                            raise
+                if not done:  # zu alt zum Löschen → kurze Ergebniszeile
+                    tg.edit(r["chat_id"], r["message_id"], result_line(r))
+                    stats["shortened"] += 1
+            except tg.TelegramError as e:
+                msg = str(e).lower()
+                # Schon weg (selbst gelöscht) oder unverändert → als erledigt markieren; sonst später nochmals
+                if not any(x in msg for x in ("not found", "can't be deleted", "can't be edited", "not modified")):
+                    stats["clean_errors"] += 1
+                    if stats["clean_errors"] <= 3:
+                        log(f"telegram: Aufräumen fehlgeschlagen: {e}")
+                    continue
+            conn.execute(f"UPDATE {table} SET cleaned_at = ? WHERE rowid = ?", (_now(), r["rid"]))
+            conn.commit()
+            time.sleep(0.05)
     return stats
