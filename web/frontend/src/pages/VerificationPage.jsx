@@ -138,6 +138,21 @@ function seriesCell(b) {
   )
 }
 
+/** Backtest-Kennzahlen, bei gewähltem Serien-Status nur Wetten/Profit/ROI dieser Gruppen */
+function btForSeries(bt, sel) {
+  bt = bt || {}
+  if (!sel.length) return bt
+  const by = bt.by_status
+  if (!by) return { ...bt, n_bets: null, profit: null, roi_pct: null }
+  let n = 0
+  let profit = 0
+  for (const k of sel) {
+    n += by[k]?.n || 0
+    profit += by[k]?.profit || 0
+  }
+  return { ...bt, n_bets: n, profit: n ? profit : null, roi_pct: n ? (profit / n) * 100 : null }
+}
+
 function roiCell(x) {
   if (!x || !x.n) return <span className="muted">—</span>
   return (
@@ -206,7 +221,19 @@ export default function VerificationPage() {
   // Alle / nur bei Swisslos gesetzte / nicht gesetzte Wetten (Wett-Assistent „Gesetzt“)
   const [placedFilter, setPlacedFilter] = useState('all')
   const [sortBy, setSortBy] = useState('date_asc')
-  const [seriesFilter, setSeriesFilter] = useState('')
+  const [seriesSel, setSeriesSel] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('fs-verif-series') || '[]')
+    } catch {
+      return []
+    }
+  })
+  const toggleSeries = (k) =>
+    setSeriesSel((cur) => {
+      const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]
+      localStorage.setItem('fs-verif-series', JSON.stringify(next))
+      return next
+    })
 
   const load = useCallback(() => {
     setLoading(true)
@@ -279,20 +306,22 @@ export default function VerificationPage() {
       (b) =>
         (!market || b.market === market) &&
         (!onlyCurrent || !b.outdated) &&
-        (placedFilter === 'all' || (placedFilter === 'placed') === Boolean(b.placed)),
+        (placedFilter === 'all' || (placedFilter === 'placed') === Boolean(b.placed)) &&
+        (!seriesSel.length || seriesSel.includes(b.series_status)),
     )
     if (!isSL) return rows.filter((b) => !onlySwisslos || b.swisslos)
     // Swisslos-Sicht: nur Wetten mit Swisslos-Quote, alles mit dieser Quote gerechnet
     return rows
       .filter((b) => b.swisslos && b.odds_swisslos != null)
       .map((b) => ({ ...b, odds_pinnacle: b.odds_used, odds_used: b.odds_swisslos, profit: b.profit_swisslos }))
-  }, [data, market, onlySwisslos, isSL, placedFilter, onlyCurrent])
+  }, [data, market, onlySwisslos, isSL, placedFilter, onlyCurrent, seriesSel])
   const summary = useMemo(() => {
     const backtest = Object.fromEntries((data?.summary || []).map((s) => [s.strategy_id, s]))
     const groups = {}
     for (const b of marketBets) (groups[b.strategy_id] ||= []).push(b)
     // Gespeicherte Strategien ohne Treffer trotzdem zeigen (0 Wetten)
-    for (const s of data?.summary || []) if (!s.bets) groups[s.strategy_id] ||= []
+    // Mit Serien-Status-Auswahl alle Strategien zeigen (Backtest-Werte auch ohne passende Verifikations-Wette)
+    for (const s of data?.summary || []) if (!s.bets || seriesSel.length) groups[s.strategy_id] ||= []
     return Object.entries(groups)
       .map(([id, rows]) => ({
         strategy_id: id,
@@ -307,8 +336,24 @@ export default function VerificationPage() {
         ...aggregate(rows),
       }))
       .sort((a, b) => String(a.strategy).localeCompare(String(b.strategy)))
-  }, [data, marketBets])
+  }, [data, marketBets, seriesSel])
   const total = useMemo(() => aggregate(marketBets), [marketBets])
+  const seriesLabel = seriesSel.length
+    ? SERIES.filter((g) => seriesSel.includes(g.key)).map((g) => `${g.icon} ${g.label}`).join(', ')
+    : ''
+  const [stratSort, setStratSort] = useState('name')
+  const summarySorted = useMemo(() => {
+    if (stratSort === 'name') return summary
+    const key = (s) =>
+      stratSort === 'bt_profit'
+        ? btForSeries(s.backtest, seriesSel).profit
+        : stratSort === 'bt_roi'
+          ? btForSeries(s.backtest, seriesSel).roi_pct
+          : stratSort === 'fw_profit'
+            ? s.profit
+            : s.roi_pct
+    return [...summary].sort((a, b) => (key(b) ?? -1e9) - (key(a) ?? -1e9))
+  }, [summary, stratSort, seriesSel])
   // Vergleich auf denselben Wetten: abgerechnet und mit Swisslos-Quote
   const slCompare = useMemo(() => {
     const rows = marketBets.filter((b) => b.profit_swisslos != null)
@@ -329,11 +374,10 @@ export default function VerificationPage() {
     const rows = marketBets.filter(
       (b) =>
         (!strategy || b.strategy_id === strategy) &&
-        (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))) &&
-        (!seriesFilter || b.series_status === seriesFilter),
+        (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))),
     )
     return [...rows].sort(SORTS[sortBy])
-  }, [marketBets, strategy, status, sortBy, seriesFilter])
+  }, [marketBets, strategy, status, sortBy])
   // ROI je Serien-Status: Backtest (ganze Strategie) und Verifikation (abgerechnete Wetten, aktuelle Filter)
   const seriesStats = useMemo(() => {
     const out = {}
@@ -430,6 +474,15 @@ export default function VerificationPage() {
             <option value="unplaced">nur nicht gesetzte</option>
           </select>
         </label>
+        <span className="series-pick" title="Serie der ganzen Strategie direkt vor dem Spiel — gilt für Gesamt, Pro Strategie, Verlauf und Liste. Nichts gewählt = alle.">
+          Serie vorher:
+          {SERIES.map((g) => (
+            <label key={g.key} className="chk" title={g.text}>
+              <input type="checkbox" checked={seriesSel.includes(g.key)} onChange={() => toggleSeries(g.key)} />
+              {g.icon} {g.label}
+            </label>
+          ))}
+        </span>
         <label
           className="chk"
           title="Wetten ausblenden, die mit älteren Filtern einer seither geänderten Strategie erfasst wurden"
@@ -472,7 +525,27 @@ export default function VerificationPage() {
       <h2 className="page-sub" style={{ marginTop: '0.5rem' }}>Profit-Verlauf</h2>
       <ProfitChart bets={marketBets} strategies={data?.summary || []} />
 
-      <h2 className="page-sub" style={{ marginTop: '0.5rem' }}>Pro Strategie</h2>
+      <h2 className="page-sub" style={{ marginTop: '0.5rem' }}>
+        Pro Strategie{seriesLabel ? ` — nur Spiele mit Serie vorher: ${seriesLabel}` : ''}
+      </h2>
+      <div className="toolbar" style={{ margin: '0 0 0.4rem' }}>
+        <label>
+          Sortieren{' '}
+          <select value={stratSort} onChange={(e) => setStratSort(e.target.value)}>
+            <option value="name">Name</option>
+            <option value="bt_profit">Backtest-Profit</option>
+            <option value="bt_roi">Backtest-ROI</option>
+            <option value="fw_profit">Verifikation-Profit</option>
+            <option value="fw_roi">Verifikation-ROI</option>
+          </select>
+        </label>
+        {seriesLabel ? (
+          <span className="muted">
+            Backtest: Wetten/Profit/ROI nur mit diesem Status (Serien-Spalten = ganze Strategie) · Verifikation: nur
+            Wetten mit diesem Status
+          </span>
+        ) : null}
+      </div>
       <TelegramBox notify={notify} />
       {!summary.length && !loading ? (
         <p className="muted">
@@ -485,9 +558,9 @@ export default function VerificationPage() {
               <tr>
                 <th rowSpan={2}>Strategie</th>
                 <th colSpan={7} className="num" style={{ textAlign: 'center' }} title="Vergangenheit (Backtest der aktuellen Filter)">
-                  Backtest
+                  Backtest{seriesLabel ? ` · ${seriesLabel}` : ''}
                 </th>
-                <th colSpan={11} className="num" style={{ textAlign: 'center' }} title="Echte Vorwärts-Wetten ab Start der Verifikation">
+                <th colSpan={11} className="num" style={{ textAlign: 'center' }} title={`Echte Vorwärts-Wetten ab Start der Verifikation${seriesLabel ? ` — nur ${seriesLabel}` : ''}`}>
                   Verifikation
                 </th>
               </tr>
@@ -513,8 +586,8 @@ export default function VerificationPage() {
               </tr>
             </thead>
             <tbody>
-              {summary.map((s) => {
-                const bt = s.backtest || {}
+              {summarySorted.map((s) => {
+                const bt = btForSeries(s.backtest, seriesSel)
                 return (
                   <tr
                     key={s.strategy_id}
@@ -532,9 +605,11 @@ export default function VerificationPage() {
                       />
                       <VersionBadge s={s} />
                     </td>
-                    <td className="num">{num(bt.n_bets ?? s.backtest_n, 0)}</td>
+                    <td className="num">{num(seriesSel.length ? bt.n_bets : bt.n_bets ?? s.backtest_n, 0)}</td>
                     <td className={`num ${tone(bt.profit)}`}>{signed(bt.profit)}</td>
-                    <td className={`num ${tone(bt.roi_pct ?? s.backtest_roi)}`}>{signed(bt.roi_pct ?? s.backtest_roi, 1)}</td>
+                    <td className={`num ${tone(seriesSel.length ? bt.roi_pct : bt.roi_pct ?? s.backtest_roi)}`}>
+                      {signed(seriesSel.length ? bt.roi_pct : bt.roi_pct ?? s.backtest_roi, 1)}
+                    </td>
                     <td className="num neg">{num(bt.max_losing_streak, 0)}</td>
                     <td className="num pos">{num(bt.max_winning_streak, 0)}</td>
                     <td className="num">{medianCell(bt.median_losing_streak, bt.n_losing_streaks)}</td>
@@ -638,17 +713,6 @@ export default function VerificationPage() {
             <option value="gewonnen">gewonnen</option>
             <option value="verloren">verloren</option>
             <option value="storniert">storniert (verschoben/abgesagt)</option>
-          </select>
-        </label>
-        <label title="Serie der ganzen Strategie direkt vor dem Spiel">
-          Serie vorher{' '}
-          <select value={seriesFilter} onChange={(e) => setSeriesFilter(e.target.value)}>
-            <option value="">alle</option>
-            {SERIES.map((g) => (
-              <option key={g.key} value={g.key}>
-                {g.icon} {g.label} — {g.text}
-              </option>
-            ))}
           </select>
         </label>
         <label>

@@ -2189,3 +2189,8 @@ code {
 .auto-page .auto-row select { width: auto; }
 .auto-page .auto-row input.auto-text { width: 9rem; }
 .auto-page .auto-row input[type='date'] { width: auto; }
+
+/* Verifikation: Häkchen direkt neben ihrem Text */
+.verification-page label.chk { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
+.verification-page label.chk input[type='checkbox'] { width: auto; min-width: 0; padding: 0; margin: 0; }
+.series-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .7rem; }
