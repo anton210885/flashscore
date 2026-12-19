@@ -107,8 +107,8 @@ function TipCard({ b, strat, defaultStake, editing, setEditing, reload }) {
           <span className="muted">{seriesText(b)}</span>
         </div>
       </div>
-      <div className={`bh-placed ${b.placed ? 'pos' : 'muted'}`}>
-        {b.placed ? `✅ gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '○ noch nicht gesetzt'}
+      <div className={`bh-placed ${b.placed ? 'bh-placed--yes' : 'bh-placed--no'}`}>
+        {b.placed ? `✅ Gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '⏳ Noch nicht gesetzt'}
       </div>
       {editing === b.id ? (
         <PlaceForm
@@ -149,13 +149,13 @@ export default function BahigoApp() {
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState(() => readSetting('bhTab', 'tips'))
   const [basis, setBasis] = useState(() => readSetting('bhBasis', 'backtest'))
-  const [hidePlaced, setHidePlaced] = useState(() => readSetting('bhHidePlaced', false))
+  const [show, setShow] = useState(() => readSetting('bhShow', 'open'))
   const [editing, setEditing] = useState(null)
   const defaultStake = readSetting('defaultStake', 10)
 
   useEffect(() => writeSetting('bhTab', tab), [tab])
   useEffect(() => writeSetting('bhBasis', basis), [basis])
-  useEffect(() => writeSetting('bhHidePlaced', hidePlaced), [hidePlaced])
+  useEffect(() => writeSetting('bhShow', show), [show])
 
   const load = useCallback(() => {
     setLoading(true)
@@ -208,16 +208,17 @@ export default function BahigoApp() {
   }, [strategies, basis])
   const stratById = useMemo(() => Object.fromEntries(strategies.map((s) => [s.id, s])), [strategies])
 
-  const tips = useMemo(
+  const allTips = useMemo(
     () =>
       (data?.bets || [])
         .filter((b) => positive.has(b.strategy_id))
         .filter((b) => notStarted(b) || (b.placed && b.settled_at == null))
-        .filter((b) => !hidePlaced || !b.placed)
         .sort((a, c) => String(a.date).localeCompare(String(c.date))),
-    [data, positive, hidePlaced],
+    [data, positive],
   )
-  const openCount = tips.filter((b) => !b.placed).length
+  const openCount = allTips.filter((b) => !b.placed).length
+  const placedCount = allTips.length - openCount
+  const tips = allTips.filter((b) => (show === 'open' ? !b.placed : show === 'placed' ? b.placed : true))
 
   const placed = useMemo(
     () => (data?.bets || []).filter((b) => b.placed).sort((a, c) => String(c.date).localeCompare(String(a.date))),
@@ -249,7 +250,7 @@ export default function BahigoApp() {
           <>
             <div className="sl-toolbar bh-toolbar">
               <span>
-                <b className="pos">{openCount}</b> offen · {positive.size} Strategien im Plus
+                {positive.size} Strategien im Plus
               </span>
               <label>
                 Plus im{' '}
@@ -261,10 +262,17 @@ export default function BahigoApp() {
                   ))}
                 </select>
               </label>
-              <label className="chk">
-                <input type="checkbox" checked={hidePlaced} onChange={(e) => setHidePlaced(e.target.checked)} />
-                gesetzte ausblenden
-              </label>
+            </div>
+            <div className="bh-seg">
+              <button type="button" className={show === 'open' ? 'active' : ''} onClick={() => setShow('open')}>
+                ⏳ Offen <b>{openCount}</b>
+              </button>
+              <button type="button" className={show === 'placed' ? 'active' : ''} onClick={() => setShow('placed')}>
+                ✅ Gesetzt <b>{placedCount}</b>
+              </button>
+              <button type="button" className={show === 'all' ? 'active' : ''} onClick={() => setShow('all')}>
+                Alle <b>{allTips.length}</b>
+              </button>
             </div>
             <p className="muted bh-hint">Karte antippen → Bahigo-Suche öffnet sich.</p>
             {tips.map((b) => (
@@ -278,7 +286,11 @@ export default function BahigoApp() {
                 reload={load}
               />
             ))}
-            {!tips.length && data ? <p className="muted sl-empty">Gerade keine Tipps vor Anpfiff.</p> : null}
+            {!tips.length && data ? (
+              <p className="muted sl-empty">
+                {show === 'open' && allTips.length ? 'Alles gesetzt 👍' : show === 'placed' ? 'Noch nichts gesetzt.' : 'Gerade keine Tipps vor Anpfiff.'}
+              </p>
+            ) : null}
           </>
         ) : null}
 

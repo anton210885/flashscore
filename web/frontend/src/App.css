@@ -2205,3 +2205,10 @@ code {
 .bh-toolbar label.chk { display: inline-flex; align-items: center; gap: .3rem; }
 .bh-toolbar label.chk input { width: auto; min-width: 0; margin: 0; }
 .bh-hint { margin: 0 0 .5rem; font-size: .8rem; }
+.bh-placed { font-weight: 600; padding: .25rem .5rem; border-radius: 6px; display: inline-block; }
+.bh-placed--no { background: rgba(245, 158, 11, .15); color: #f59e0b; }
+.bh-placed--yes { background: rgba(63, 185, 80, .15); color: #3fb950; }
+.bh-seg { display: flex; gap: .35rem; margin: 0 0 .5rem; }
+.bh-seg button { flex: 1; padding: .45rem .3rem; border-radius: 8px; border: 1px solid var(--border, #30363d);
+  background: transparent; color: inherit; font-size: .85rem; }
+.bh-seg button.active { background: var(--accent, #2f81f7); border-color: var(--accent, #2f81f7); color: #fff; }
