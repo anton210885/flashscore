@@ -1,0 +1,23 @@
+{
+  "name": "Bahigo Tipps",
+  "short_name": "Bahigo Tipps",
+  "description": "Tipps von Strategien im Plus, Bahigo-Suche, gesetzte Wetten",
+  "start_url": "/bh",
+  "scope": "/bh",
+  "display": "standalone",
+  "background_color": "#0f1419",
+  "theme_color": "#0f1419",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "/bh-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/bh-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -817,7 +817,7 @@ def frontend(full_path: str):
     if full_path == "sl" or full_path.startswith("sl/"):
         return _swisslos_app_index()
     if full_path == "bh" or full_path.startswith("bh/"):
-        return _named_index("Bahigo Tipps")
+        return _named_index("Bahigo Tipps", "bh")
     return FileResponse(FRONTEND_INDEX, headers=NO_CACHE)
 
 
@@ -826,12 +826,18 @@ def frontend(full_path: str):
 NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 
-def _named_index(name: str) -> HTMLResponse:
+def _named_index(name: str, prefix: str) -> HTMLResponse:
+    """Eigene Handy-App: eigener Name, Symbol und Manifest (Start-Adresse), damit „Zum Home-Bildschirm“
+    diese Seite öffnet und nicht die ganze Flashscore-Oberfläche."""
     with open(FRONTEND_INDEX, "r", encoding="utf-8") as f:
         html = f.read()
-    html = html.replace('content="Flashscore" />', f'content="{name}" />').replace(
-        "<title>Flashscore Analytics</title>", f"<title>{name}</title>"
-    )
+    for old, new in (
+        ('href="/manifest.webmanifest"', f'href="/{prefix}-manifest.webmanifest"'),
+        ('href="/apple-touch-icon.png"', f'href="/{prefix}-apple-touch-icon.png"'),
+        ('content="Flashscore" />', f'content="{name}" />'),
+        ("<title>Flashscore Analytics</title>", f"<title>{name}</title>"),
+    ):
+        html = html.replace(old, new)
     return HTMLResponse(html, headers=NO_CACHE)
 
 
