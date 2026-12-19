@@ -88,7 +88,7 @@ FRONTEND_INDEX = os.path.join(FRONTEND_DIST, "index.html")
 def root():
     """Gebaute UI ausliefern; ohne Build Hinweis auf Vite (:5173)."""
     if os.path.isfile(FRONTEND_INDEX):
-        return FileResponse(FRONTEND_INDEX)
+        return FileResponse(FRONTEND_INDEX, headers=NO_CACHE)
     return {
         "message": "Flashscore API läuft. UI fehlt: build_ui.bat ausführen oder Vite unter http://127.0.0.1:5173 nutzen.",
         "docs": "http://127.0.0.1:8000/docs",
@@ -816,7 +816,23 @@ def frontend(full_path: str):
         return FileResponse(candidate)
     if full_path == "sl" or full_path.startswith("sl/"):
         return _swisslos_app_index()
-    return FileResponse(FRONTEND_INDEX)
+    if full_path == "bh" or full_path.startswith("bh/"):
+        return _named_index("Bahigo Tipps")
+    return FileResponse(FRONTEND_INDEX, headers=NO_CACHE)
+
+
+# index.html nie zwischenspeichern: sonst zeigen Safari/Home-Bildschirm-Apps nach einem Deploy noch die alte
+# Version. Die JS/CSS-Dateien haben einen Hash im Namen und dürfen weiter gecacht werden.
+NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
+
+def _named_index(name: str) -> HTMLResponse:
+    with open(FRONTEND_INDEX, "r", encoding="utf-8") as f:
+        html = f.read()
+    html = html.replace('content="Flashscore" />', f'content="{name}" />').replace(
+        "<title>Flashscore Analytics</title>", f"<title>{name}</title>"
+    )
+    return HTMLResponse(html, headers=NO_CACHE)
 
 
 def _swisslos_app_index() -> HTMLResponse:
@@ -830,4 +846,4 @@ def _swisslos_app_index() -> HTMLResponse:
         ("<title>Flashscore Analytics</title>", "<title>SL Tipps</title>"),
     ):
         html = html.replace(old, new)
-    return HTMLResponse(html)
+    return HTMLResponse(html, headers=NO_CACHE)

@@ -2228,3 +2228,5 @@ code {
 .bh-lg-row { display: grid; grid-template-columns: 5.2rem 1fr auto; gap: .4rem; padding: .22rem 0;
   border-bottom: 1px solid rgba(255,255,255,.06); }
 .bh-lg-teams { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bh-tip-last { font-size: .78rem; margin-top: .2rem; letter-spacing: 1px; }
+.bh-tip-last .muted { letter-spacing: 0; }

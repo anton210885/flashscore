@@ -90,10 +90,10 @@ function StreakStats({ bt }) {
   )
 }
 
-function LastGames({ rows }) {
+function LastGames({ rows, open = false }) {
   if (!rows || !rows.length) return null
   return (
-    <details className="bh-last-games">
+    <details className="bh-last-games" open={open}>
       <summary>Letzte {rows.length} Spiele (Verifikation)</summary>
       {rows.map((b) => {
         const res = b.void_reason ? '⚪' : b.won === 1 ? '✅' : '❌'
@@ -156,7 +156,7 @@ function PlaceForm({ bet, defaultStake, onSaved, onCancel }) {
   )
 }
 
-function TipCard({ b, strat, defaultStake, editing, setEditing, reload }) {
+function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reload }) {
   const { isAdmin } = useAuth()
   const open = () => b.bahigo_url && window.open(b.bahigo_url, '_blank', 'noopener')
   return (
@@ -185,7 +185,20 @@ function TipCard({ b, strat, defaultStake, editing, setEditing, reload }) {
           </span>
           <span className="muted">{seriesText(b)}</span>
         </div>
+        {strat?.bt?.last10 ? (
+          <div className="bh-tip-last">
+            <span className="muted">Letzte 10:</span> {strat.bt.last10.map((r) => (r ? '✅' : '❌')).join('')}
+          </div>
+        ) : null}
       </div>
+      {strat?.bt ? (
+        <details className="bh-last-games">
+          <summary>Strategie-Historie</summary>
+          <Spark pts={strat.bt.curve} />
+          <StreakStats bt={strat.bt} />
+          <LastGames rows={lastGames} open />
+        </details>
+      ) : null}
       <div className={`bh-placed ${b.placed ? 'bh-placed--yes' : 'bh-placed--no'}`}>
         {b.placed ? `✅ Gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '⏳ Noch nicht gesetzt'}
       </div>
@@ -367,6 +380,7 @@ export default function BahigoApp() {
                 key={b.id}
                 b={b}
                 strat={stratById[b.strategy_id]}
+                lastGames={lastByStrategy[b.strategy_id]}
                 defaultStake={defaultStake}
                 editing={editing}
                 setEditing={setEditing}
