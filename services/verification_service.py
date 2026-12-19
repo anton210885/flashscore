@@ -543,6 +543,7 @@ def report(
             if curve[-1] != cum[-1]:
                 curve.append(cum[-1])
             status_info[sid_]["curve"] = [round(x, 2) for x in curve]
+            status_info[sid_]["last10"] = [1 if float(p) > 0 else 0 for _, p in sq[-10:]]
     sl_odds = swisslos_odds_service.odds_for_games(conn, (b["game_id"] for b in bets))
     by_preset = {p.get("id"): p for p in presets or [] if p.get("id")}
     for b in bets:
@@ -611,6 +612,7 @@ def report(
         if isinstance(history, dict):
             si = status_info.get(sid) or {}
             history["curve"] = si.get("curve")
+            history["last10"] = si.get("last10")
             streak = (history.get("current_winning_streak") or 0) or -(history.get("current_losing_streak") or 0)
             history["status"] = status_group(streak, history.get("median_losing_streak_2"), history.get("max_losing_streak"))
         summary.append(

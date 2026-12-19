@@ -2222,3 +2222,9 @@ code {
 .bh-streaks span:first-child { color: var(--muted, #8b949e); font-size: .72rem; }
 .bh-streaks small { color: var(--muted, #8b949e); font-size: .7rem; }
 .bh-last { letter-spacing: 1px; font-size: .75rem; }
+.bh-streaks .bh-wide { grid-column: 1 / -1; }
+.bh-last-games { margin-top: .45rem; font-size: .8rem; }
+.bh-last-games summary { cursor: pointer; color: var(--accent, #2f81f7); }
+.bh-lg-row { display: grid; grid-template-columns: 5.2rem 1fr auto; gap: .4rem; padding: .22rem 0;
+  border-bottom: 1px solid rgba(255,255,255,.06); }
+.bh-lg-teams { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -58,7 +58,8 @@ const med = (v) => (v == null ? '—' : num(v, 1))
 function StreakStats({ bt }) {
   const cur = bt.current_winning_streak ? `+${bt.current_winning_streak}` : bt.current_losing_streak ? `−${bt.current_losing_streak}` : '0'
   const g = SERIES[bt.status]
-  const last = (bt.last_results || []).map((r) => (r ? '✅' : '❌')).join('')
+  const res = bt.last10 || bt.last_results || []
+  const last = res.map((r) => (r ? '✅' : '❌')).join('')
   return (
     <div className="bh-streaks">
       <div>
@@ -80,12 +81,34 @@ function StreakStats({ bt }) {
         <small>Serien ab 2</small>
       </div>
       {last ? (
-        <div>
-          <span>Letzte 5</span>
+        <div className="bh-wide">
+          <span>Letzte {res.length} (alt → neu)</span>
           <b className="bh-last">{last}</b>
         </div>
       ) : null}
     </div>
+  )
+}
+
+function LastGames({ rows }) {
+  if (!rows || !rows.length) return null
+  return (
+    <details className="bh-last-games">
+      <summary>Letzte {rows.length} Spiele (Verifikation)</summary>
+      {rows.map((b) => {
+        const res = b.void_reason ? '⚪' : b.won === 1 ? '✅' : '❌'
+        return (
+          <div key={b.id} className="bh-lg-row">
+            <span className="muted">{dayTime(b.date).replace(/^\S+ /, '')}</span>
+            <span className="bh-lg-teams">
+              {res} {b.home} – {b.away}
+              {b.home_score != null ? <b> {b.home_score}:{b.away_score}</b> : null}
+            </span>
+            <span className={tone(b.profit)}>{b.void_reason ? 'storniert' : signed(b.profit)}</span>
+          </div>
+        )
+      })}
+    </details>
   )
 }
 
@@ -263,6 +286,13 @@ export default function BahigoApp() {
           : s.profit > 0 && s.vProfit > 0
     return new Set(strategies.filter(ok).map((s) => s.id))
   }, [strategies, basis])
+  // Letzte 10 abgerechnete Spiele je Strategie (Verifikation), neueste zuerst
+  const lastByStrategy = useMemo(() => {
+    const g = {}
+    for (const b of data?.bets || []) if (b.settled_at != null) (g[b.strategy_id] ||= []).push(b)
+    for (const k of Object.keys(g)) g[k] = g[k].sort((a, c) => String(c.date).localeCompare(String(a.date))).slice(0, 10)
+    return g
+  }, [data])
   const stratById = useMemo(() => Object.fromEntries(strategies.map((s) => [s.id, s])), [strategies])
 
   const allTips = useMemo(
@@ -428,6 +458,7 @@ export default function BahigoApp() {
                 </div>
                 <Spark pts={s.bt.curve} />
                 <StreakStats bt={s.bt} />
+                <LastGames rows={lastByStrategy[s.id]} />
               </div>
             ))}
             <p className="muted sl-empty">Grün umrandet = zählt gerade als „im Plus“ (Auswahl bei Tipps).</p>
