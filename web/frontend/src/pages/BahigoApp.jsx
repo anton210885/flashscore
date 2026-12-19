@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api } from '../api'
+import { useAuth } from '../auth'
+import { fmtKickoff, notStarted, num, pinnacleOdds, readSetting, signed, stats, writeSetting } from '../betAdvice'
+
+/** Handy-App für Bahigo: Tipps von Strategien mit positiver Bilanz, Tippen öffnet die Bahigo-Suche,
+ * „Gesetzt“ markiert die Wette. Gesetzt wird bei Bahigo selbst; hier nur markieren. Läuft unter /bh. */
+
+const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '')
+
+const SERIES = {
+  lauf: { icon: '🟢', label: 'Lauf' },
+  normal: { icon: '⚪', label: 'Normal' },
+  erhoeht: { icon: '🟡', label: 'Erhöht' },
+  kritisch: { icon: '🔴', label: 'Kritisch' },
+  rekord: { icon: '⚫', label: 'Rekord' },
+}
+
+const BASIS = {
+  backtest: 'Backtest',
+  verif: 'Verifikation',
+  both: 'beides',
+}
+
+/** Anstoss in Schweizer Zeit: „Sa 20.12. 16:00“ */
+function dayTime(d) {
+  const t = new Date(d)
+  if (Number.isNaN(t.getTime())) return fmtKickoff(d)
+  const opt = { timeZone: 'Europe/Zurich' }
+  const wd = t.toLocaleDateString('de-CH', { ...opt, weekday: 'short' }).replace('.', '')
+  const dm = t.toLocaleDateString('de-CH', { ...opt, day: '2-digit', month: '2-digit' })
+  const hm = t.toLocaleTimeString('de-CH', { ...opt, hour: '2-digit', minute: '2-digit' })
+  return `${wd} ${dm.replace(/\.$/, "")}. ${hm}`
+}
+
+function seriesText(b) {
+  const g = SERIES[b.series_status]
+  const k = b.series_before
+  if (!g) return null
+  const run = k > 0 ? `${k}× ✅` : k < 0 ? `${-k}× ❌` : ''
+  return `${g.icon} ${g.label}${run ? ` · ${run}` : ''}`
+}
+
+function PlaceForm({ bet, defaultStake, onSaved, onCancel }) {
+  const [odds, setOdds] = useState(String(bet.placed?.odds ?? pinnacleOdds(bet) ?? ''))
+  const [stake, setStake] = useState(String(bet.placed?.stake ?? defaultStake))
+  const [err, setErr] = useState('')
+  const save = () => {
+    api
+      .verificationPlaced({
+        bet_id: bet.id,
+        odds: Number(odds.replace(',', '.')),
+        stake: Number(stake.replace(',', '.')),
+        note: 'Bahigo',
+      })
+      .then(onSaved)
+      .catch((e) => setErr(e.message))
+  }
+  return (
+    <div className="sl-place">
+      <label>
+        Bahigo-Quote
+        <input inputMode="decimal" value={odds} onChange={(e) => setOdds(e.target.value)} />
+      </label>
+      <label>
+        Einsatz
+        <input inputMode="decimal" value={stake} onChange={(e) => setStake(e.target.value)} />
+      </label>
+      <button type="button" className="sl-btn sl-btn--primary" onClick={save}>
+        Speichern
+      </button>
+      <button type="button" className="sl-btn" onClick={onCancel}>
+        Abbrechen
+      </button>
+      {err ? <div className="neg">{err}</div> : null}
+    </div>
+  )
+}
+
+function TipCard({ b, strat, defaultStake, editing, setEditing, reload }) {
+  const { isAdmin } = useAuth()
+  const open = () => b.bahigo_url && window.open(b.bahigo_url, '_blank', 'noopener')
+  return (
+    <div className={`sl-card ${b.placed ? 'bh-card--placed' : 'sl-card--bet'}`}>
+      <div className="bh-tap" onClick={open} role="link" title="Bei Bahigo suchen">
+        <div className="sl-card-top">
+          <span className="sl-time">{dayTime(b.date)}</span>
+          <span className="sl-league">
+            {b.country} {b.league || ''}
+          </span>
+        </div>
+        <div className="sl-teams">
+          {b.home} <span className="muted">–</span> {b.away}
+        </div>
+        <div className="sl-row">
+          <span className="sl-market">{b.market}</span>
+          <span className="sl-odds">
+            {num(pinnacleOdds(b))}
+            <small className="muted"> Marktquote</small>
+          </span>
+        </div>
+        <div className="sl-row">
+          <span className="muted">
+            {b.strategy_name}
+            {strat ? <span className={tone(strat.profit)}> · {signed(strat.profit)} E</span> : null}
+          </span>
+          <span className="muted">{seriesText(b)}</span>
+        </div>
+      </div>
+      <div className={`bh-placed ${b.placed ? 'pos' : 'muted'}`}>
+        {b.placed ? `✅ gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '○ noch nicht gesetzt'}
+      </div>
+      {editing === b.id ? (
+        <PlaceForm
+          bet={b}
+          defaultStake={defaultStake}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      ) : (
+        <div className="sl-actions">
+          {b.bahigo_url ? (
+            <a className="sl-btn" href={b.bahigo_url} target="_blank" rel="noopener noreferrer">
+              Bahigo ↗
+            </a>
+          ) : null}
+          {isAdmin ? (
+            <button type="button" className="sl-btn sl-btn--primary" onClick={() => setEditing(b.id)}>
+              {b.placed ? 'Ändern' : 'Gesetzt'}
+            </button>
+          ) : null}
+          {isAdmin && b.placed ? (
+            <button type="button" className="sl-btn" onClick={() => api.verificationUnplaced(b.id).then(reload)}>
+              Rückgängig
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function BahigoApp() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [tab, setTab] = useState(() => readSetting('bhTab', 'tips'))
+  const [basis, setBasis] = useState(() => readSetting('bhBasis', 'backtest'))
+  const [hidePlaced, setHidePlaced] = useState(() => readSetting('bhHidePlaced', false))
+  const [editing, setEditing] = useState(null)
+  const defaultStake = readSetting('defaultStake', 10)
+
+  useEffect(() => writeSetting('bhTab', tab), [tab])
+  useEffect(() => writeSetting('bhBasis', basis), [basis])
+  useEffect(() => writeSetting('bhHidePlaced', hidePlaced), [hidePlaced])
+
+  const load = useCallback(() => {
+    setLoading(true)
+    api
+      .verification()
+      .then((d) => {
+        setData(d)
+        setError('')
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 60000)
+    const onVisible = () => document.visibilityState === 'visible' && load()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [load])
+
+  // Bilanz je Strategie: Backtest (ganze Vergangenheit) und Verifikation (echte Vorwärts-Wetten)
+  const strategies = useMemo(
+    () =>
+      (data?.summary || [])
+        .map((s) => ({
+          id: s.strategy_id,
+          name: s.strategy,
+          profit: s.backtest?.profit ?? null,
+          roi: s.backtest?.roi_pct ?? null,
+          n: s.backtest?.n_bets ?? null,
+          vProfit: s.profit ?? null,
+          vRoi: s.roi_pct ?? null,
+          vN: s.bets ?? 0,
+        }))
+        .sort((a, c) => (c.profit ?? -1e9) - (a.profit ?? -1e9)),
+    [data],
+  )
+  const positive = useMemo(() => {
+    const ok = (s) =>
+      basis === 'backtest'
+        ? s.profit > 0
+        : basis === 'verif'
+          ? s.vProfit > 0
+          : s.profit > 0 && s.vProfit > 0
+    return new Set(strategies.filter(ok).map((s) => s.id))
+  }, [strategies, basis])
+  const stratById = useMemo(() => Object.fromEntries(strategies.map((s) => [s.id, s])), [strategies])
+
+  const tips = useMemo(
+    () =>
+      (data?.bets || [])
+        .filter((b) => positive.has(b.strategy_id))
+        .filter((b) => notStarted(b) || (b.placed && b.settled_at == null))
+        .filter((b) => !hidePlaced || !b.placed)
+        .sort((a, c) => String(a.date).localeCompare(String(c.date))),
+    [data, positive, hidePlaced],
+  )
+  const openCount = tips.filter((b) => !b.placed).length
+
+  const placed = useMemo(
+    () => (data?.bets || []).filter((b) => b.placed).sort((a, c) => String(c.date).localeCompare(String(a.date))),
+    [data],
+  )
+  const realStats = useMemo(() => {
+    const done = placed.filter((b) => b.profit_real != null && b.void_reason == null)
+    const stake = done.reduce((s, b) => s + (Number(b.placed.stake) || 0), 0)
+    const st = stats(placed, 'profit_real')
+    return { ...st, stake, roi: stake ? (st.profit / stake) * 100 : null }
+  }, [placed])
+
+  return (
+    <div className="sl-app">
+      <header className="sl-header">
+        <div className="sl-title">
+          Bahigo Tipps
+          {loading ? <span className="muted"> · lädt…</span> : null}
+        </div>
+        <button type="button" className="sl-btn" onClick={load}>
+          ↻
+        </button>
+      </header>
+
+      {error ? <div className="error-banner">Server nicht erreichbar: {error}</div> : null}
+
+      <main className="sl-main">
+        {tab === 'tips' ? (
+          <>
+            <div className="sl-toolbar bh-toolbar">
+              <span>
+                <b className="pos">{openCount}</b> offen · {positive.size} Strategien im Plus
+              </span>
+              <label>
+                Plus im{' '}
+                <select value={basis} onChange={(e) => setBasis(e.target.value)}>
+                  {Object.entries(BASIS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="chk">
+                <input type="checkbox" checked={hidePlaced} onChange={(e) => setHidePlaced(e.target.checked)} />
+                gesetzte ausblenden
+              </label>
+            </div>
+            <p className="muted bh-hint">Karte antippen → Bahigo-Suche öffnet sich.</p>
+            {tips.map((b) => (
+              <TipCard
+                key={b.id}
+                b={b}
+                strat={stratById[b.strategy_id]}
+                defaultStake={defaultStake}
+                editing={editing}
+                setEditing={setEditing}
+                reload={load}
+              />
+            ))}
+            {!tips.length && data ? <p className="muted sl-empty">Gerade keine Tipps vor Anpfiff.</p> : null}
+          </>
+        ) : null}
+
+        {tab === 'placed' ? (
+          <>
+            <div className="sl-summary">
+              <div className="sl-summary-title">Echt gesetzt</div>
+              <div className="sl-summary-grid">
+                <div>
+                  <b>{realStats.n}</b>
+                  <span>Wetten</span>
+                </div>
+                <div>
+                  <b className="pos">{realStats.won}</b>
+                  <span>gewonnen</span>
+                </div>
+                <div>
+                  <b className="neg">{realStats.lost}</b>
+                  <span>verloren</span>
+                </div>
+                <div>
+                  <b className={tone(realStats.profit)}>{signed(realStats.profit)}</b>
+                  <span>Gewinn</span>
+                </div>
+                <div>
+                  <b className={tone(realStats.roi)}>{realStats.roi == null ? '—' : `${signed(realStats.roi, 1)}%`}</b>
+                  <span>ROI</span>
+                </div>
+                <div>
+                  <b>{num(realStats.stake)}</b>
+                  <span>Einsatz</span>
+                </div>
+              </div>
+            </div>
+            {placed.map((b) => (
+              <div key={b.id} className="sl-card">
+                <div className="sl-card-top">
+                  <span className="sl-time">{fmtKickoff(b.date)}</span>
+                  <span className={b.status === 'gewonnen' ? 'pos' : b.status === 'verloren' ? 'neg' : 'muted'}>
+                    {b.status}
+                  </span>
+                </div>
+                <div className="sl-teams">
+                  {b.home} <span className="muted">–</span> {b.away}
+                </div>
+                <div className="sl-row">
+                  <span className="muted">
+                    {b.market} · {b.strategy_name}
+                  </span>
+                  <span>
+                    {num(b.placed.odds)} × {num(b.placed.stake)}
+                    {b.profit_real != null ? <b className={tone(b.profit_real)}> {signed(b.profit_real)}</b> : null}
+                  </span>
+                </div>
+              </div>
+            ))}
+            {!placed.length ? (
+              <p className="muted sl-empty">Noch nichts als gesetzt markiert. Bei „Tipps“ auf „Gesetzt“ tippen.</p>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === 'stats' ? (
+          <>
+            {strategies.map((s) => (
+              <div key={s.id} className={`sl-card ${positive.has(s.id) ? 'sl-card--bet' : ''}`}>
+                <div className="sl-row">
+                  <b>{s.name}</b>
+                  <b className={tone(s.profit)}>{signed(s.profit)} E</b>
+                </div>
+                <div className="sl-row muted">
+                  <span>
+                    Backtest {s.n ?? '—'} W. · ROI {s.roi == null ? '—' : `${signed(s.roi, 1)}%`}
+                  </span>
+                  <span>
+                    Verif. {s.vN} W. · <span className={tone(s.vProfit)}>{signed(s.vProfit)}</span>
+                  </span>
+                </div>
+              </div>
+            ))}
+            <p className="muted sl-empty">Grün umrandet = zählt gerade als „im Plus“ (Auswahl bei Tipps).</p>
+          </>
+        ) : null}
+      </main>
+
+      <nav className="sl-tabbar">
+        <button type="button" className={tab === 'tips' ? 'active' : ''} onClick={() => setTab('tips')}>
+          <span className="sl-tab-icon">★</span>
+          Tipps{openCount ? <span className="sl-badge">{openCount}</span> : null}
+        </button>
+        <button type="button" className={tab === 'placed' ? 'active' : ''} onClick={() => setTab('placed')}>
+          <span className="sl-tab-icon">✓</span>
+          Gesetzt
+        </button>
+        <button type="button" className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
+          <span className="sl-tab-icon">∑</span>
+          Strategien
+        </button>
+      </nav>
+    </div>
+  )
+}

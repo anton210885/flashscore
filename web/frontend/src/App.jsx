@@ -13,6 +13,7 @@ import VerificationPage from './pages/VerificationPage'
 import AssistantPage from './pages/AssistantPage'
 import MLPage from './pages/MLPage'
 import SwisslosApp from './pages/SwisslosApp'
+import BahigoApp from './pages/BahigoApp'
 import AdminPage from './pages/AdminPage'
 import { AccountMenu, useAuth } from './auth'
 import './App.css'
@@ -31,6 +32,7 @@ export default function App() {
 
   // Eigene Handy-App ohne Kopfleiste (eigenes Symbol auf dem Home-Bildschirm)
   if (pathname.startsWith('/sl')) return <SwisslosApp />
+  if (pathname.startsWith('/bh')) return <BahigoApp />
 
   return (
     <div className="app">

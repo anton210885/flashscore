@@ -362,7 +362,7 @@ def bahigo_term(home: str, away: str) -> str:
 def bahigo_url(home: str, away: str) -> str:
     from urllib.parse import quote
 
-    base = (os.environ.get("BAHIGO_URL") or "https://m.bahigo108.com").rstrip("/")
+    base = (os.environ.get("BAHIGO_URL") or "https://m.bahigo69.com").rstrip("/")
     return f"{base}/#de/sports/search/{quote(bahigo_term(home, away))}"
 
 
@@ -578,6 +578,105 @@ def run(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[st
         stats.update({k: v for k, v in c.items() if v})
     except Exception as e:  # Aufräumen darf das Senden nie stören
         log(f"telegram: Aufräumen fehlgeschlagen: {e}")
+    try:
+        u = refresh_open(conn, log)
+        stats.update({k: v for k, v in u.items() if v})
+    except Exception as e:
+        log(f"telegram: Nachführen fehlgeschlagen: {e}")
+    return stats
+
+
+_STATUS_RE = re.compile(r"Status <b>([^<]*)</b>")
+REFRESH_MAX = 100  # Telegram: ~1 Nachricht/s pro Chat — höchstens so viele Änderungen je Lauf
+
+
+def _status_of(text: Optional[str]) -> Optional[str]:
+    m = _STATUS_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def open_rows(conn: sqlite3.Connection, table: str) -> List[Dict[str, Any]]:
+    """Gesendete, noch offene Meldungen (Spiel nicht abgerechnet, noch nicht angepfiffen) mit allen Daten
+    für den Meldungs-Text — Form/Status und Wetter wie beim ersten Senden frisch berechnet."""
+    from services import swisslos_service
+
+    sl_odds.ensure_schema(conn)
+    cases = " ".join(f"WHEN '{m}' THEN s.{col}" for m, col in sl_odds.MARKET_COL.items())
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in conn.execute(
+            f"""SELECT x.rowid AS rid, x.chat_id, x.message_id, x.text AS old_text, x.user_id,
+                       v.strategy_id, v.strategy_name, v.game_id, v.market, v.date, v.country, v.league,
+                       v.home, v.away, v.odds_type, v.odds_first, v.odds_opening, v.odds_closing,
+                       s.sporttip_page, CASE v.market {cases} END AS sl_odds, u.league_id
+                FROM {table} x
+                JOIN verification_bets v ON v.strategy_id = x.strategy_id AND v.game_id = x.game_id
+                     AND v.market = x.market AND v.settled_at IS NULL
+                LEFT JOIN swisslos_odds s ON s.game_id = v.game_id
+                LEFT JOIN upcoming_games u ON u.id = v.game_id
+                WHERE x.message_id IS NOT NULL AND x.chat_id IS NOT NULL AND x.cleaned_at IS NULL
+                  AND x.text IS NOT NULL
+                ORDER BY v.date"""
+        )]
+    finally:
+        conn.row_factory = None
+    now = datetime.now(timezone.utc)
+    out = []
+    for r in rows:
+        try:
+            ko = datetime.fromisoformat(str(r["date"]).replace("Z", "+00:00"))
+            ko = ko if ko.tzinfo else ko.astimezone()
+        except (TypeError, ValueError):
+            continue
+        if ko > now:
+            r["in_swisslos"] = bool(r.get("league_id") is not None and swisslos_service.is_swisslos(r["league_id"]))
+            out.append(r)
+    return _with_weather(conn, out)
+
+
+def refresh_open(conn: sqlite3.Connection, log: Callable[[str], None] = print) -> Dict[str, int]:
+    """Offene Meldungen nachführen, wenn sich ihr Inhalt geändert hat (z.B. weil ein anderes Spiel derselben
+    Strategie fertig ist): Serien-Status anders → alte Meldung löschen und neu senden (erscheint unten im Chat);
+    sonst (Profit, letzte 5, Quote, Wetter …) still an Ort und Stelle ändern."""
+    ensure_schema(conn)
+    stats = {"resent": 0, "edited": 0, "refresh_errors": 0}
+    budget = REFRESH_MAX
+    for table, build in (("notify_sent", message), ("notify_sent_hits", hit_message)):
+        for r in open_rows(conn, table):
+            if budget <= 0:
+                return stats
+            text = build(r)
+            if text == r["old_text"]:
+                continue
+            budget -= 1
+            try:
+                if _status_of(text) != _status_of(r["old_text"]):
+                    mid = tg.send(r["chat_id"], text, silent=True)
+                    try:
+                        tg.delete(r["chat_id"], r["message_id"])
+                    except tg.TelegramError:
+                        pass  # schon weg — die neue Meldung gilt
+                    conn.execute(
+                        f"UPDATE {table} SET message_id = ?, text = ?, sent_at = ? WHERE rowid = ?",
+                        (mid, text, _now(), r["rid"]),
+                    )
+                    stats["resent"] += 1
+                else:
+                    try:
+                        tg.edit(r["chat_id"], r["message_id"], text)
+                    except tg.TelegramError as e:
+                        if "not modified" not in str(e).lower():
+                            raise
+                    conn.execute(f"UPDATE {table} SET text = ? WHERE rowid = ?", (text, r["rid"]))
+                    stats["edited"] += 1
+                conn.commit()
+            except tg.TelegramError as e:
+                stats["refresh_errors"] += 1
+                if stats["refresh_errors"] <= 3:
+                    log(f"telegram: Nachführen fehlgeschlagen: {e}")
+                if "retry after" in str(e).lower():
+                    return stats
+            time.sleep(1.0)
     return stats
 
 

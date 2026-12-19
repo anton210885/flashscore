@@ -468,6 +468,11 @@ def verification(request: Request, strategy_id: Optional[str] = Query(None)):
         rep["bets"] = [b for b in rep["bets"] if b.get("strategy_id") not in others]
     keep = {b.get("strategy_id") for b in rep["bets"]} | mine
     rep["summary"] = [s for s in rep["summary"] if s.get("strategy_id") in keep]
+    from services import notify_service
+
+    for b in rep["bets"]:  # Link auf Bahigos Suche (der Server ruft Bahigo dabei nicht auf)
+        if b.get("settled_at") is None:
+            b["bahigo_url"] = notify_service.bahigo_url(b.get("home"), b.get("away"))
     return rep
 
 

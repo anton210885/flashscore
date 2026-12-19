@@ -2194,3 +2194,14 @@ code {
 .verification-page label.chk { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
 .verification-page label.chk input[type='checkbox'] { width: auto; min-width: 0; padding: 0; margin: 0; }
 .series-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .7rem; }
+
+/* Bahigo-Handy-App (/bh) — baut auf den .sl-* Stilen auf */
+.bh-tap { cursor: pointer; }
+.bh-tap:active { opacity: .7; }
+.bh-card--placed { border-color: var(--pos, #3fb950); opacity: .85; }
+.bh-placed { font-size: .85rem; margin: .35rem 0 .1rem; }
+.bh-toolbar { flex-wrap: wrap; gap: .4rem .8rem; }
+.bh-toolbar select { width: auto; min-width: 0; padding: .2rem .4rem; }
+.bh-toolbar label.chk { display: inline-flex; align-items: center; gap: .3rem; }
+.bh-toolbar label.chk input { width: auto; min-width: 0; margin: 0; }
+.bh-hint { margin: 0 0 .5rem; font-size: .8rem; }
