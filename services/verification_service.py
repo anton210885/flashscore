@@ -533,6 +533,16 @@ def report(
             continue
         if sq:
             status_info[sid_] = {"idx": _streak_index(sq), "med": h.get("median_losing_streak_2"), "max": h.get("max_losing_streak")}
+            # Profit-Verlauf (kumuliert, ~60 Punkte) für kleine Kurven, z.B. in der Handy-App
+            cum, run = [], 0.0
+            for _, p in sq:
+                run += float(p)
+                cum.append(run)
+            step = max(1, len(cum) // 60)
+            curve = cum[::step]
+            if curve[-1] != cum[-1]:
+                curve.append(cum[-1])
+            status_info[sid_]["curve"] = [round(x, 2) for x in curve]
     sl_odds = swisslos_odds_service.odds_for_games(conn, (b["game_id"] for b in bets))
     by_preset = {p.get("id"): p for p in presets or [] if p.get("id")}
     for b in bets:
@@ -598,6 +608,11 @@ def report(
         except ValueError:
             history = None
         preset = by_preset.get(sid) or {}
+        if isinstance(history, dict):
+            si = status_info.get(sid) or {}
+            history["curve"] = si.get("curve")
+            streak = (history.get("current_winning_streak") or 0) or -(history.get("current_losing_streak") or 0)
+            history["status"] = status_group(streak, history.get("median_losing_streak_2"), history.get("max_losing_streak"))
         summary.append(
             {
                 "strategy_id": sid,

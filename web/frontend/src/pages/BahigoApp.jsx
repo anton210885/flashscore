@@ -33,6 +33,62 @@ function dayTime(d) {
   return `${wd} ${dm.replace(/\.$/, "")}. ${hm}`
 }
 
+/** Kleine Profit-Kurve (kumuliert, Backtest) */
+function Spark({ pts }) {
+  if (!pts || pts.length < 2) return null
+  const w = 300
+  const h = 44
+  const lo = Math.min(0, ...pts)
+  const hi = Math.max(0, ...pts)
+  const span = hi - lo || 1
+  const x = (i) => (i / (pts.length - 1)) * w
+  const y = (v) => h - ((v - lo) / span) * h
+  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const last = pts[pts.length - 1]
+  return (
+    <svg className="bh-spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+      <line x1="0" x2={w} y1={y(0)} y2={y(0)} className="bh-spark-zero" />
+      <path d={d} className={last >= 0 ? 'bh-spark-pos' : 'bh-spark-neg'} />
+    </svg>
+  )
+}
+
+const med = (v) => (v == null ? '—' : num(v, 1))
+
+function StreakStats({ bt }) {
+  const cur = bt.current_winning_streak ? `+${bt.current_winning_streak}` : bt.current_losing_streak ? `−${bt.current_losing_streak}` : '0'
+  const g = SERIES[bt.status]
+  const last = (bt.last_results || []).map((r) => (r ? '✅' : '❌')).join('')
+  return (
+    <div className="bh-streaks">
+      <div>
+        <span>Aktuell</span>
+        <b className={bt.current_winning_streak ? 'pos' : bt.current_losing_streak ? 'neg' : ''}>{cur}</b>
+        {g ? <small>{g.icon} {g.label}</small> : null}
+      </div>
+      <div>
+        <span>Max − / +</span>
+        <b>
+          <span className="neg">{bt.max_losing_streak ?? '—'}</span> / <span className="pos">{bt.max_winning_streak ?? '—'}</span>
+        </b>
+      </div>
+      <div>
+        <span>Median − / +</span>
+        <b>
+          {med(bt.median_losing_streak_2)} / {med(bt.median_winning_streak_2)}
+        </b>
+        <small>Serien ab 2</small>
+      </div>
+      {last ? (
+        <div>
+          <span>Letzte 5</span>
+          <b className="bh-last">{last}</b>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function seriesText(b) {
   const g = SERIES[b.series_status]
   const k = b.series_before
@@ -193,6 +249,7 @@ export default function BahigoApp() {
           vProfit: s.profit ?? null,
           vRoi: s.roi_pct ?? null,
           vN: s.bets ?? 0,
+          bt: s.backtest || {},
         }))
         .sort((a, c) => (c.profit ?? -1e9) - (a.profit ?? -1e9)),
     [data],
@@ -369,6 +426,8 @@ export default function BahigoApp() {
                     Verif. {s.vN} W. · <span className={tone(s.vProfit)}>{signed(s.vProfit)}</span>
                   </span>
                 </div>
+                <Spark pts={s.bt.curve} />
+                <StreakStats bt={s.bt} />
               </div>
             ))}
             <p className="muted sl-empty">Grün umrandet = zählt gerade als „im Plus“ (Auswahl bei Tipps).</p>
