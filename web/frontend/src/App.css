@@ -2230,3 +2230,14 @@ code {
 .bh-lg-teams { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bh-tip-last { font-size: .78rem; margin-top: .2rem; letter-spacing: 1px; }
 .bh-tip-last .muted { letter-spacing: 0; }
+.bh-stfilter { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: 0 0 .5rem; font-size: .8rem; }
+.bh-stfilter button { padding: .3rem .55rem; border-radius: 999px; border: 1px solid var(--border, #30363d);
+  background: transparent; color: inherit; font-size: .8rem; }
+.bh-stfilter button.active { background: var(--accent, #2f81f7); border-color: var(--accent, #2f81f7); color: #fff; }
+.bh-st-total { margin-bottom: .5rem; font-size: .85rem; }
+.bh-st-total select { width: auto; min-width: 0; padding: .15rem .3rem; font-size: .8rem; }
+.bh-st-result { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .45rem 0 .2rem; padding: .4rem .5rem;
+  border-radius: 8px; background: rgba(47, 129, 247, .1); }
+.bh-st-result > div { display: flex; flex-direction: column; font-size: .8rem; }
+.bh-st-result span { color: var(--muted, #8b949e); font-size: .7rem; }
+.bh-st-result small { color: var(--muted, #8b949e); font-size: .7rem; }

@@ -112,6 +112,28 @@ function LastGames({ rows, open = false }) {
   )
 }
 
+function StatusResult({ o }) {
+  if (!o) return null
+  return (
+    <div className="bh-st-result">
+      <div>
+        <span>Backtest bei Status</span>
+        <b className={tone(o.btP)}>{o.btN ? signed(o.btP) : '—'}</b>
+        <small>
+          {o.btN} W.{o.btRoi != null ? ` · ROI ${signed(o.btRoi, 1)}%` : ''}
+        </small>
+      </div>
+      <div>
+        <span>Verifikation bei Status</span>
+        <b className={tone(o.vP)}>{o.vN ? signed(o.vP) : '—'}</b>
+        <small>
+          {o.vN} W.{o.vN ? ` · ${o.vW} gew. · ROI ${signed(o.vRoi, 1)}%` : ''}
+        </small>
+      </div>
+    </div>
+  )
+}
+
 function seriesText(b) {
   const g = SERIES[b.series_status]
   const k = b.series_before
@@ -242,6 +264,11 @@ export default function BahigoApp() {
   const [tab, setTab] = useState(() => readSetting('bhTab', 'tips'))
   const [basis, setBasis] = useState(() => readSetting('bhBasis', 'backtest'))
   const [show, setShow] = useState(() => readSetting('bhShow', 'open'))
+  const [stSel, setStSel] = useState(() => readSetting('bhStatus', []))
+  const [stSort, setStSort] = useState(() => readSetting('bhStSort', 'bt'))
+  useEffect(() => writeSetting('bhStatus', stSel), [stSel])
+  useEffect(() => writeSetting('bhStSort', stSort), [stSort])
+  const toggleSt = (k) => setStSel((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]))
   const [editing, setEditing] = useState(null)
   const defaultStake = readSetting('defaultStake', 10)
 
@@ -306,6 +333,48 @@ export default function BahigoApp() {
     for (const k of Object.keys(g)) g[k] = g[k].sort((a, c) => String(c.date).localeCompare(String(a.date))).slice(0, 10)
     return g
   }, [data])
+  // Ergebnis je Strategie nur für Spiele mit gewähltem Serien-Status (vor dem Spiel)
+  const byStatus = useMemo(() => {
+    if (!stSel.length) return {}
+    const out = {}
+    for (const s of strategies) {
+      const by = s.bt.by_status || {}
+      let n = 0
+      let p = 0
+      for (const k of stSel) {
+        n += by[k]?.n || 0
+        p += by[k]?.profit || 0
+      }
+      out[s.id] = { btN: n, btP: n ? p : null, btRoi: n ? (p / n) * 100 : null, vN: 0, vP: 0, vW: 0 }
+    }
+    for (const b of data?.bets || []) {
+      const o = out[b.strategy_id]
+      if (!o || b.settled_at == null || b.void_reason || !stSel.includes(b.series_status)) continue
+      o.vN += 1
+      o.vP += Number(b.profit) || 0
+      if (b.won === 1) o.vW += 1
+    }
+    for (const o of Object.values(out)) o.vRoi = o.vN ? (o.vP / o.vN) * 100 : null
+    return out
+  }, [strategies, stSel, data])
+  const stratList = useMemo(() => {
+    if (!stSel.length) return strategies
+    const key = (s) => {
+      const o = byStatus[s.id] || {}
+      return stSort === 'bt' ? o.btP : stSort === 'btRoi' ? o.btRoi : stSort === 'v' ? (o.vN ? o.vP : null) : o.vRoi
+    }
+    return [...strategies].sort((a, c) => (key(c) ?? -1e9) - (key(a) ?? -1e9))
+  }, [strategies, stSel, byStatus, stSort])
+  const stTotal = useMemo(() => {
+    const t = { btN: 0, btP: 0, vN: 0, vP: 0 }
+    for (const o of Object.values(byStatus)) {
+      t.btN += o.btN
+      t.btP += o.btP || 0
+      t.vN += o.vN
+      t.vP += o.vP
+    }
+    return t
+  }, [byStatus])
   const stratById = useMemo(() => Object.fromEntries(strategies.map((s) => [s.id, s])), [strategies])
 
   const allTips = useMemo(
@@ -456,7 +525,46 @@ export default function BahigoApp() {
 
         {tab === 'stats' ? (
           <>
-            {strategies.map((s) => (
+            <div className="bh-stfilter">
+              <span className="muted">Serie vorher:</span>
+              {Object.entries(SERIES).map(([k, g]) => (
+                <button key={k} type="button" className={stSel.includes(k) ? 'active' : ''} onClick={() => toggleSt(k)}>
+                  {g.icon} {g.label}
+                </button>
+              ))}
+              {stSel.length ? (
+                <button type="button" onClick={() => setStSel([])}>
+                  ✕
+                </button>
+              ) : null}
+            </div>
+            {stSel.length ? (
+              <div className="sl-summary bh-st-total">
+                <div className="sl-row">
+                  <span>
+                    Alle Strategien · Backtest {stTotal.btN} W.{' '}
+                    <b className={tone(stTotal.btP)}>{signed(stTotal.btP)}</b>
+                    {stTotal.btN ? <> · ROI {signed((stTotal.btP / stTotal.btN) * 100, 1)}%</> : null}
+                  </span>
+                </div>
+                <div className="sl-row muted">
+                  <span>
+                    Verifikation {stTotal.vN} W. <b className={tone(stTotal.vP)}>{signed(stTotal.vP)}</b>
+                    {stTotal.vN ? <> · ROI {signed((stTotal.vP / stTotal.vN) * 100, 1)}%</> : null}
+                  </span>
+                  <label>
+                    Sort.{' '}
+                    <select value={stSort} onChange={(e) => setStSort(e.target.value)}>
+                      <option value="bt">Backtest-Profit</option>
+                      <option value="btRoi">Backtest-ROI</option>
+                      <option value="v">Verif.-Profit</option>
+                      <option value="vRoi">Verif.-ROI</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            ) : null}
+            {stratList.map((s) => (
               <div key={s.id} className={`sl-card ${positive.has(s.id) ? 'sl-card--bet' : ''}`}>
                 <div className="sl-row">
                   <b>{s.name}</b>
@@ -470,6 +578,7 @@ export default function BahigoApp() {
                     Verif. {s.vN} W. · <span className={tone(s.vProfit)}>{signed(s.vProfit)}</span>
                   </span>
                 </div>
+                {stSel.length ? <StatusResult o={byStatus[s.id]} /> : null}
                 <Spark pts={s.bt.curve} />
                 <StreakStats bt={s.bt} />
                 <LastGames rows={lastByStrategy[s.id]} />
