@@ -178,11 +178,19 @@ function PlaceForm({ bet, defaultStake, onSaved, onCancel }) {
   )
 }
 
+function playedState(b) {
+  if (b.settled_at != null) return b.void_reason ? 'void' : b.won === 1 ? 'won' : 'lost'
+  if (!notStarted(b)) return 'live'
+  return null
+}
+
 function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reload }) {
   const { isAdmin } = useAuth()
   const open = () => b.bahigo_url && window.open(b.bahigo_url, '_blank', 'noopener')
+  const ps = playedState(b)
+  const cls = ps ? `bh-card--${ps}` : b.placed ? 'bh-card--placed' : 'sl-card--bet'
   return (
-    <div className={`sl-card ${b.placed ? 'bh-card--placed' : 'sl-card--bet'}`}>
+    <div className={`sl-card ${cls}`}>
       <div className="bh-tap" onClick={open} role="link" title="Bei Bahigo suchen">
         <div className="sl-card-top">
           <span className="sl-time">{dayTime(b.date)}</span>
@@ -221,10 +229,27 @@ function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reloa
           <LastGames rows={lastGames} open />
         </details>
       ) : null}
-      <div className={`bh-placed ${b.placed ? 'bh-placed--yes' : 'bh-placed--no'}`}>
-        {b.placed ? `✅ Gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '⏳ Noch nicht gesetzt'}
-      </div>
-      {editing === b.id ? (
+      {ps ? (
+        <div className={`bh-result bh-result--${ps}`}>
+          {ps === 'won' ? '✅ Gewonnen' : ps === 'lost' ? '❌ Verloren' : ps === 'void' ? '⚪ Storniert' : '⚽ Läuft'}
+          {b.home_score != null ? ` ${b.home_score}:${b.away_score}` : b.live?.home != null ? ` ${b.live.home}:${b.live.away}` : ''}
+          {ps === 'won' || ps === 'lost' ? ` · ${signed(b.profit)} E` : ''}
+          {b.placed ? (
+            <span>
+              {' '}
+              · gesetzt {num(b.placed.odds)} × {num(b.placed.stake)}
+              {b.profit_real != null ? ` = ${signed(b.profit_real)}` : ''}
+            </span>
+          ) : (
+            <span className="muted"> · nicht gesetzt</span>
+          )}
+        </div>
+      ) : (
+        <div className={`bh-placed ${b.placed ? 'bh-placed--yes' : 'bh-placed--no'}`}>
+          {b.placed ? `✅ Gesetzt · ${num(b.placed.odds)} × ${num(b.placed.stake)}` : '⏳ Noch nicht gesetzt'}
+        </div>
+      )}
+      {ps ? null : editing === b.id ? (
         <PlaceForm
           bet={b}
           defaultStake={defaultStake}
@@ -317,7 +342,10 @@ export default function BahigoApp() {
         .sort((a, c) => (c.profit ?? -1e9) - (a.profit ?? -1e9)),
     [data],
   )
-  const positive = useMemo(() => {
+  // Automatisch: Strategien im Plus; ⭐/✕ im Tab Strategien übersteuert das pro Strategie
+  const [pick, setPick] = useState(() => readSetting('bhPick', {}))
+  useEffect(() => writeSetting('bhPick', pick), [pick])
+  const autoPlus = useMemo(() => {
     const ok = (s) =>
       basis === 'backtest'
         ? s.profit > 0
@@ -326,6 +354,18 @@ export default function BahigoApp() {
           : s.profit > 0 && s.vProfit > 0
     return new Set(strategies.filter(ok).map((s) => s.id))
   }, [strategies, basis])
+  const positive = useMemo(
+    () => new Set(strategies.filter((s) => pick[s.id] ?? autoPlus.has(s.id)).map((s) => s.id)),
+    [strategies, pick, autoPlus],
+  )
+  const togglePick = (id) =>
+    setPick((cur) => {
+      const now = cur[id] ?? autoPlus.has(id)
+      const next = { ...cur }
+      if (!now === autoPlus.has(id)) delete next[id]
+      else next[id] = !now
+      return next
+    })
   // Letzte 10 abgerechnete Spiele je Strategie (Verifikation), neueste zuerst
   const lastByStrategy = useMemo(() => {
     const g = {}
@@ -385,9 +425,23 @@ export default function BahigoApp() {
         .sort((a, c) => String(a.date).localeCompare(String(c.date))),
     [data, positive],
   )
-  const openCount = allTips.filter((b) => !b.placed).length
-  const placedCount = allTips.length - openCount
-  const tips = allTips.filter((b) => (show === 'open' ? !b.placed : show === 'placed' ? b.placed : true))
+  // Gespielt: angepfiffen oder abgerechnet, letzte 3 Tage, neueste zuerst
+  const played = useMemo(() => {
+    const since = new Date(Date.now() - 3 * 86400000).toISOString()
+    return (data?.bets || [])
+      .filter((b) => positive.has(b.strategy_id) && !notStarted(b) && String(b.date) >= since.slice(0, 10))
+      .sort((a, c) => String(c.date).localeCompare(String(a.date)))
+  }, [data, positive])
+  const openCount = allTips.filter((b) => !b.placed && notStarted(b)).length
+  const placedCount = allTips.filter((b) => b.placed).length
+  const playedWon = played.filter((b) => b.won === 1 && !b.void_reason).length
+  const playedLost = played.filter((b) => b.settled_at != null && b.won !== 1 && !b.void_reason).length
+  const tips =
+    show === 'played'
+      ? played
+      : show === 'all'
+        ? [...allTips, ...played.filter((b) => !allTips.some((t) => t.id === b.id))]
+        : allTips.filter((b) => (show === 'open' ? !b.placed && notStarted(b) : b.placed))
 
   const placed = useMemo(
     () => (data?.bets || []).filter((b) => b.placed).sort((a, c) => String(c.date).localeCompare(String(a.date))),
@@ -419,7 +473,7 @@ export default function BahigoApp() {
           <>
             <div className="sl-toolbar bh-toolbar">
               <span>
-                {positive.size} Strategien im Plus
+                ⭐ {positive.size} Strategien
               </span>
               <label>
                 Plus im{' '}
@@ -439,11 +493,19 @@ export default function BahigoApp() {
               <button type="button" className={show === 'placed' ? 'active' : ''} onClick={() => setShow('placed')}>
                 ✅ Gesetzt <b>{placedCount}</b>
               </button>
+              <button type="button" className={show === 'played' ? 'active' : ''} onClick={() => setShow('played')}>
+                Gespielt <b className="pos">{playedWon}</b>/<b className="neg">{playedLost}</b>
+              </button>
               <button type="button" className={show === 'all' ? 'active' : ''} onClick={() => setShow('all')}>
-                Alle <b>{allTips.length}</b>
+                Alle
               </button>
             </div>
-            <p className="muted bh-hint">Karte antippen → Bahigo-Suche öffnet sich.</p>
+            <p className="muted bh-hint">
+              {show === 'played'
+                ? 'Spiele der letzten 3 Tage: grün gewonnen, rot verloren.'
+                : 'Karte antippen → Bahigo-Suche öffnet sich.'}{' '}
+              Strategien wählst du unter ∑ Strategien (⭐).
+            </p>
             {tips.map((b) => (
               <TipCard
                 key={b.id}
@@ -567,7 +629,15 @@ export default function BahigoApp() {
             {stratList.map((s) => (
               <div key={s.id} className={`sl-card ${positive.has(s.id) ? 'sl-card--bet' : ''}`}>
                 <div className="sl-row">
-                  <b>{s.name}</b>
+                  <button
+                    type="button"
+                    className={`bh-pick ${positive.has(s.id) ? 'on' : ''}`}
+                    onClick={() => togglePick(s.id)}
+                    title="In den Tipps anzeigen an/aus"
+                  >
+                    {positive.has(s.id) ? '⭐' : '☆'} <b>{s.name}</b>
+                    {s.id in pick ? <small> (eigene Wahl)</small> : null}
+                  </button>
                   <b className={tone(s.profit)}>{signed(s.profit)} E</b>
                 </div>
                 <div className="sl-row muted">
@@ -584,7 +654,18 @@ export default function BahigoApp() {
                 <LastGames rows={lastByStrategy[s.id]} />
               </div>
             ))}
-            <p className="muted sl-empty">Grün umrandet = zählt gerade als „im Plus“ (Auswahl bei Tipps).</p>
+            <p className="muted sl-empty">
+              ⭐ = erscheint bei Tipps. Automatisch alle im Plus ({basis === 'backtest' ? 'Backtest' : basis === 'verif' ? 'Verifikation' : 'beides'}
+              ); Stern antippen schaltet eine Strategie selbst ein oder aus.
+              {Object.keys(pick).length ? (
+                <>
+                  {' '}
+                  <button type="button" className="sl-btn" onClick={() => setPick({})}>
+                    Eigene Wahl zurücksetzen
+                  </button>
+                </>
+              ) : null}
+            </p>
           </>
         ) : null}
       </main>

@@ -2241,3 +2241,14 @@ code {
 .bh-st-result > div { display: flex; flex-direction: column; font-size: .8rem; }
 .bh-st-result span { color: var(--muted, #8b949e); font-size: .7rem; }
 .bh-st-result small { color: var(--muted, #8b949e); font-size: .7rem; }
+.bh-card--won { border-color: #3fb950; background: rgba(63, 185, 80, .10); }
+.bh-card--lost { border-color: #f85149; background: rgba(248, 81, 73, .10); }
+.bh-card--void { opacity: .7; }
+.bh-card--live { border-color: #f59e0b; }
+.bh-result { font-weight: 600; font-size: .85rem; margin: .35rem 0 .1rem; }
+.bh-result span { font-weight: 400; }
+.bh-result--won { color: #3fb950; }
+.bh-result--lost { color: #f85149; }
+.bh-result--live { color: #f59e0b; }
+.bh-pick { background: none; border: none; color: inherit; padding: 0; text-align: left; font-size: .95rem; cursor: pointer; }
+.bh-pick small { color: var(--muted, #8b949e); font-weight: 400; }
