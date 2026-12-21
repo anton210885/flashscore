@@ -558,11 +558,12 @@ export default function BahigoApp() {
               </div>
             </div>
             {placed.map((b) => (
-              <div key={b.id} className="sl-card">
+              <div key={b.id} className={`sl-card ${playedState(b) ? `bh-card--${playedState(b)}` : 'bh-card--placed'}`}>
                 <div className="sl-card-top">
-                  <span className="sl-time">{fmtKickoff(b.date)}</span>
-                  <span className={b.status === 'gewonnen' ? 'pos' : b.status === 'verloren' ? 'neg' : 'muted'}>
-                    {b.status}
+                  <span className="sl-time">{dayTime(b.date)}</span>
+                  <span className={`bh-status ${b.status === 'gewonnen' ? 'pos' : b.status === 'verloren' ? 'neg' : 'muted'}`}>
+                    {b.status === 'gewonnen' ? '✅ gewonnen' : b.status === 'verloren' ? '❌ verloren' : playedState(b) === 'live' ? '⚽ läuft' : b.status}
+                    {b.home_score != null ? ` ${b.home_score}:${b.away_score}` : ''}
                   </span>
                 </div>
                 <div className="sl-teams">

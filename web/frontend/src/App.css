@@ -2252,3 +2252,7 @@ code {
 .bh-result--live { color: #f59e0b; }
 .bh-pick { background: none; border: none; color: inherit; padding: 0; text-align: left; font-size: .95rem; cursor: pointer; }
 .bh-pick small { color: var(--muted, #8b949e); font-weight: 400; }
+/* Handy-Apps (/sl, /bh): Gewinn grün, Verlust rot */
+.sl-app .pos { color: #3fb950; }
+.sl-app .neg { color: #f85149; }
+.bh-status { font-weight: 600; }
