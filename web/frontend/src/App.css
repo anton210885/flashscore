@@ -2256,3 +2256,6 @@ code {
 .sl-app .pos { color: #3fb950; }
 .sl-app .neg { color: #f85149; }
 .bh-status { font-weight: 600; }
+.auto-best { font-size: .82rem; white-space: nowrap; }
+.auto-best-roi { font-size: .75rem; opacity: .85; }
+.auto-best-box { margin: .5rem 0; font-size: .9rem; line-height: 1.5; }

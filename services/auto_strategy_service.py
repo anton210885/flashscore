@@ -10,6 +10,7 @@ Gruppen zusammengefasst werden können, ohne neu zu rechnen.
 """
 from __future__ import annotations
 
+import bisect
 import secrets
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -34,6 +35,119 @@ _STORE: Dict[str, Dict[str, Any]] = {}
 
 class AutoError(ValueError):
     pass
+
+
+# Zusatz-Parameter: (Metrik, Attr1, Operation, Attr2) — so auch als Vergleichs-Filter übernehmbar.
+# 1X2-Märkte nur Heim-gegen-Gast-Vergleiche, Over/Under nur Summen (Offenheit des Spiels).
+PARAMS_SIDE = (
+    ("rating_diff", "rating_home", "-", "rating_away"),
+    ("xg_glicko_diff", "xg_home_glicko", "-", "xg_away_glicko"),
+    ("xg_form2_diff", "xg_form2_home", "-", "xg_form2_away"),
+    ("power_diff", "power_home", "-", "power_away"),
+    ("power_diff_venue", "power_home_venue", "-", "power_away_venue"),
+    ("xg_ratio", "form2_avg_xg_home", "/", "form2_avg_xg_away"),
+    ("xga_ratio", "form2_avg_xga_home", "/", "form2_avg_xga_away"),
+    ("xg_ratio_venue", "hometeam_home_xg", "/", "awayteam_away_xg"),
+    ("xga_ratio_venue", "hometeam_home_xga", "/", "awayteam_away_xga"),
+    ("trend5_diff", "trend5_home", "-", "trend5_away"),
+    ("finishing_diff", "finishing_home", "-", "finishing_away"),
+    ("rest_diff", "rest_home", "-", "rest_away"),
+)
+PARAMS_TOTAL = (
+    ("tempo_sum", "tempo_home", "+", "tempo_away"),
+    ("tempo_sum_venue", "tempo_home_venue", "+", "tempo_away_venue"),
+    ("xg_glicko_sum", "xg_home_glicko", "+", "xg_away_glicko"),
+    ("xg_form2_sum", "xg_form2_home", "+", "xg_form2_away"),
+    ("finishing_sum", "finishing_home", "+", "finishing_away"),
+    ("defluck_sum", "defluck_home", "+", "defluck_away"),
+)
+PARAM_KEYS = tuple(p[0] for p in (*PARAMS_SIDE, *PARAMS_TOTAL))
+_PARAM_DEF = {p[0]: p for p in (*PARAMS_SIDE, *PARAMS_TOTAL)}
+BEST_MIN_N = 40  # erst ab so vielen Wetten suchen
+_QUANTILES = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)
+
+
+def _kind(market: str) -> str:
+    return "side" if market in ("Home", "Draw", "Away") else "total"
+
+
+def _sub(lst: Sequence[float]) -> Dict[str, Any]:
+    n = len(lst)
+    p = sum(lst)
+    return {"n": n, "profit": round(p, 2), "roi": round(p / n * 100, 1) if n else None}
+
+
+def _round_thr(v: float) -> float:
+    return (round(v, 2) if abs(v) < 10 else round(v, 1)) + 0.0  # + 0.0: kein „-0.0“
+
+
+def best_param(bets: Sequence[Tuple], split: str, kind: str) -> Optional[Dict[str, Any]]:
+    """Zusatz-Parameter, der den Profit am stärksten verbessert.
+
+    bets: (Datum, Profit, Quote, xROI, {Metrik: Wert}). Schwelle wird nur in der älteren Hälfte
+    gesucht und in der neueren Hälfte geprüft — so sieht man, ob sie mehr als Zufall ist.
+    """
+    if len(bets) < BEST_MIN_N:
+        return None
+    h1 = [b for b in bets if b[0] < split]
+    h2 = [b for b in bets if b[0] >= split]
+    if len(h1) < 20 or len(h2) < 10:
+        return None
+    base_roi1 = sum(b[1] for b in h1) / len(h1)
+    defs = PARAMS_SIDE if kind == "side" else PARAMS_TOTAL
+    found = []
+    for metric, *_ in defs:
+        pairs = sorted((b[4][metric], b[1]) for b in h1 if b[4].get(metric) is not None)
+        if len(pairs) < 20:
+            continue
+        vals = [v for v, _ in pairs]
+        pref = [0.0]
+        for _, p in pairs:
+            pref.append(pref[-1] + p)
+        tot = pref[-1]
+        min_keep = max(10, int(len(h1) * 0.3))
+        best = None
+        for q in _QUANTILES:
+            t = _round_thr(vals[int(len(vals) * q)])
+            lo = bisect.bisect_left(vals, t)
+            hi = bisect.bisect_right(vals, t)
+            for op, n, prof in ((">=", len(vals) - lo, tot - pref[lo]), ("<=", hi, pref[hi])):
+                # Gewinn gegenüber der Basis: (ROI Auswahl − ROI Basis) × Anzahl Wetten
+                gain = prof - base_roi1 * n
+                if n >= min_keep and (best is None or gain > best[2]):
+                    best = (op, t, gain, n)
+        if best and best[2] > 0:
+            found.append((metric, *best))
+    if not found:
+        return None
+    found.sort(key=lambda f: -f[3])
+
+    def keep(b: Tuple, metric: str, op: str, t: float) -> bool:
+        v = b[4].get(metric)
+        return v is not None and (v >= t if op == ">=" else v <= t)
+
+    metric, op, t, _prof, _n = found[0]
+    _, a1, oper, a2 = _PARAM_DEF[metric]
+    h2s = [b[1] for b in h2 if keep(b, metric, op, t)]
+    h2b = [b[1] for b in h2]
+    confirmed = len(h2s) >= 30 and sum(h2s) / len(h2s) > sum(h2b) / len(h2b)
+    return {
+        "confirmed": confirmed,
+        "metric": metric,
+        "label": strat.METRIC_DISPLAY_NAMES.get(metric, metric),
+        "op": op,
+        "value": t,
+        "cmp": {"attr1": a1, "operation": oper, "attr2": a2, "comparison_operator": op, "comparison_value": t},
+        "h1": _sub([b[1] for b in h1 if keep(b, metric, op, t)]),
+        "h1_base": _sub([b[1] for b in h1]),
+        "h2": _sub([b[1] for b in h2 if keep(b, metric, op, t)]),
+        "h2_base": _sub([b[1] for b in h2]),
+        "all": _sub([b[1] for b in bets if keep(b, metric, op, t)]),
+        "others": [
+            {"metric": m, "label": strat.METRIC_DISPLAY_NAMES.get(m, m), "op": o, "value": v, "h1_gain": round(p, 2)}
+            for m, o, v, p, _ in found[1:4]
+        ],
+    }
 
 
 def _bands(raw: Any) -> List[Tuple[float, float]]:
@@ -154,8 +268,9 @@ def run(filters: Dict[str, Any], markets: Sequence[str], dims: Sequence[Dict[str
         raise AutoError(res.get("error") or "Analyse fehlgeschlagen.")
 
     m_index = {m: i for i, m in enumerate(markets)}
-    cells: Dict[Tuple[int, ...], List[Tuple[str, float, float, Optional[float]]]] = {}
-    bets: List[Tuple[Tuple[int, ...], str, float, float, Optional[float]]] = []
+    kind_params = [PARAMS_SIDE if _kind(m) == "side" else PARAMS_TOTAL for m in markets]
+    cells: Dict[Tuple[int, ...], List[Tuple]] = {}
+    bets: List[Tuple] = []
     outside = 0
     for r in buf:
         mi = m_index.get(r.get("market"))
@@ -171,7 +286,8 @@ def run(filters: Dict[str, Any], markets: Sequence[str], dims: Sequence[Dict[str
             idx.append(bi)
         else:
             cell = tuple(idx)
-            bets.append((cell, _date(r), float(profit), float(odds), r.get("xroi_pct")))
+            vals = {k[0]: strat._metric_value(r, k[0]) for k in kind_params[mi]}
+            bets.append((cell, _date(r), float(profit), float(odds), r.get("xroi_pct"), vals))
             continue
         outside += 1
     bets.sort(key=lambda b: b[1])
@@ -187,13 +303,15 @@ def run(filters: Dict[str, Any], markets: Sequence[str], dims: Sequence[Dict[str
         out = []
         for key, lst in groups.items():
             lst.sort(key=lambda b: b[0])
-            out.append({"key": list(key), **_metrics(lst, split)})
+            row = {"key": list(key), **_metrics(lst, split)}
+            row["best"] = best_param(lst, split, _kind(markets[key[0]]))
+            out.append(row)
         out.sort(key=lambda r: r["key"])
         return out
 
     token = secrets.token_urlsafe(12)
     _cleanup()
-    _STORE[token] = {"ts": time.time(), "user": user_id, "bets": bets, "split": split}
+    _STORE[token] = {"ts": time.time(), "user": user_id, "bets": bets, "split": split, "markets": markets}
 
     by_dim = [agg(lambda c, i=i: (c[0], c[i + 1])) for i in range(len(dd))]
     return {
@@ -220,4 +338,6 @@ def group(token: str, cells: Sequence[Sequence[int]], user_id: Any = None) -> Di
     if not want:
         raise AutoError("Keine Zellen gewählt.")
     lst = [b[1:] for b in entry["bets"] if b[0] in want]
-    return {"ok": True, **_metrics(lst, entry["split"])}
+    kinds = {_kind(entry["markets"][c[0]]) for c in want if c[0] < len(entry["markets"])}
+    best = best_param(lst, entry["split"], kinds.pop()) if len(kinds) == 1 else None
+    return {"ok": True, **_metrics(lst, entry["split"]), "best": best}

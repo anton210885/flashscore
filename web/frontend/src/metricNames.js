@@ -81,6 +81,11 @@ export const METRIC_NAMES = {
   power_diff_venue: 'Power Home − Away (Venue)',
   tempo_home_venue: 'Tempo Home (Heimspiele) xG + xGA',
   tempo_away_venue: 'Tempo Away (Auswärtsspiele) xG + xGA',
+  xg_ratio: 'xG Home ÷ xG Away (Saison)',
+  xga_ratio: 'xGA Home ÷ xGA Away (Saison)',
+  xg_ratio_venue: 'xG Home ÷ xG Away (Venue)',
+  xga_ratio_venue: 'xGA Home ÷ xGA Away (Venue)',
+  tempo_sum_venue: 'Tempo Home + Away (Venue)',
   // Zusatz-Parameter (aus Spielen vor dem Spiel, gleiche Liga + Saison)
   sot_tempo: 'SoT-Tempo (Torschüsse aufs Tor beider Teams)',
   xg_per_goal_home: 'xG pro Tor Home',

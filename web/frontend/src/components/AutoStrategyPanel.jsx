@@ -157,6 +157,49 @@ function MetricCells({ r }) {
   ))
 }
 
+const num2 = (v) => String(v).replace('.', ',')
+const bestText = (b) => `${b.label} ${b.op === '>=' ? '≥' : '≤'} ${num2(b.value)}`
+const bestTitle = (b) =>
+  `${bestText(b)}\n` +
+  `Gesucht in der 1. Hälfte: ROI ${signed(b.h1_base.roi)} → ${signed(b.h1.roi)} % (${b.h1.n} von ${b.h1_base.n} Wetten)\n` +
+  `Geprüft in der 2. Hälfte: ROI ${signed(b.h2_base.roi)} → ${signed(b.h2.roi)} % (${b.h2.n} von ${b.h2_base.n} Wetten)\n` +
+  `Gesamt mit Parameter: ${b.all.n} Wetten · Profit ${signed(b.all.profit)} · ROI ${signed(b.all.roi)} %` +
+  (b.others?.length ? `\nWeitere: ${b.others.map(bestText).join(' · ')}` : '')
+
+/** Bester Zusatz-Parameter (kompakt in der Tabelle) */
+function BestCell({ b }) {
+  if (!b) return <td className="muted">—</td>
+  return (
+    <td className="auto-best" title={bestTitle(b)}>
+      {b.confirmed ? '✓ ' : ''}
+      {bestText(b)}
+      <span className={`auto-best-roi ${cls(b.h2.roi - b.h2_base.roi)}`}>
+        {' '}
+        2. H. {signed(b.h2_base.roi)} → {signed(b.h2.roi)} %
+      </span>
+    </td>
+  )
+}
+
+/** Vergleichs-Filter der Strategie-Seite um den Parameter ergänzen */
+function withParam(patch, best, filters) {
+  if (!patch || !best) return patch
+  const cmp = { ...best.cmp, comparison_value: String(best.cmp.comparison_value) }
+  if (filters.use_xg_comparison) {
+    return { ...patch, xg_comparisons: [...(filters.xg_comparisons || []), cmp] }
+  }
+  return {
+    ...patch,
+    use_xg_comparison: true,
+    xg_attr1: cmp.attr1,
+    xg_operation: cmp.operation,
+    xg_attr2: cmp.attr2,
+    xg_comparison_operator: cmp.comparison_operator,
+    xg_comparison_value: cmp.comparison_value,
+    xg_comparisons: [],
+  }
+}
+
 export default function AutoStrategyPanel({ filters, onApply }) {
   const initial = useMemo(loadStore, [])
   const [cfg, setCfg] = useState(initial.cfg)
@@ -246,7 +289,7 @@ export default function AutoStrategyPanel({ filters, onApply }) {
     return b ? `${b[0]}–${b[1]}` : '—'
   }
 
-  const headers = (lead) => (
+  const headers = (lead, withBest = true) => (
     <tr>
       {lead}
       {COLS.map((c) => (
@@ -261,6 +304,11 @@ export default function AutoStrategyPanel({ filters, onApply }) {
         </th>
       ))}
       <th title="ROI in beiden Hälften positiv (je ≥ 10 Spiele)">Stabil</th>
+      {withBest ? (
+        <th title="Parameter, der den ROI dieser Kombination am meisten verbessert. Schwelle aus der 1. Hälfte, geprüft in der 2. Hälfte. ✓ = auch in der 2. Hälfte besser (≥ 30 Wetten).">
+          Bester Zusatz-Parameter
+        </th>
+      ) : null}
     </tr>
   )
 
@@ -316,6 +364,7 @@ export default function AutoStrategyPanel({ filters, onApply }) {
                   ))}
                   <MetricCells r={r} />
                   <td>{stable(r) ? '✓' : ''}</td>
+                  <BestCell b={r.best} />
                 </tr>
               )
             })}
@@ -355,6 +404,7 @@ export default function AutoStrategyPanel({ filters, onApply }) {
                   {dimIdx === 'market' ? null : <td>{bandLabel(dimIdx, r.key[1])}</td>}
                   <MetricCells r={r} />
                   <td>{stable(r) ? '✓' : ''}</td>
+                  <BestCell b={r.best} />
                 </tr>
               )
             })}
@@ -562,9 +612,29 @@ export default function AutoStrategyPanel({ filters, onApply }) {
                       <tr>
                         <MetricCells r={groupRes} />
                         <td>{stable(groupRes) ? '✓' : ''}</td>
+                        <BestCell b={groupRes.best} />
                       </tr>
                     </tbody>
                   </table>
+                  {groupRes.best ? (
+                    <div className="auto-best-box">
+                      <strong>Bester Zusatz-Parameter:</strong> {bestText(groupRes.best)}{' '}
+                      {groupRes.best.confirmed ? (
+                        <span className="pos">✓ auch in der 2. Hälfte besser</span>
+                      ) : (
+                        <span className="neg">nur in der 1. Hälfte besser — eher Zufall</span>
+                      )}
+                      <br />
+                      <span className="muted">
+                        1. Hälfte ROI {signed(groupRes.best.h1_base.roi)} → {signed(groupRes.best.h1.roi)} % · 2. Hälfte ROI{' '}
+                        {signed(groupRes.best.h2_base.roi)} → {signed(groupRes.best.h2.roi)} % ({groupRes.best.h2.n} Wetten) ·
+                        gesamt {groupRes.best.all.n} Wetten, Profit {signed(groupRes.best.all.profit)}
+                        {groupRes.best.others?.length ? ` · weitere: ${groupRes.best.others.map(bestText).join(' · ')}` : ''}
+                      </span>
+                    </div>
+                  ) : selKeys.length ? (
+                    <p className="muted">Kein Zusatz-Parameter verbessert diese Auswahl (oder zu wenige Wetten).</p>
+                  ) : null}
                 </div>
               ) : (
                 <p className="muted">Rechne Gruppe …</p>
@@ -586,6 +656,17 @@ export default function AutoStrategyPanel({ filters, onApply }) {
                 >
                   Als Strategie übernehmen
                 </button>
+                {groupRes?.best ? (
+                  <button
+                    type="button"
+                    className="nav-btn"
+                    disabled={!applicable}
+                    onClick={() => onApply(withParam(applicable, groupRes.best, filters))}
+                    title="Wie „Als Strategie übernehmen“, plus Vergleichs-Filter mit dem besten Zusatz-Parameter"
+                  >
+                    Mit Zusatz-Parameter übernehmen
+                  </button>
+                ) : null}
                 <button type="button" className="nav-btn nav-btn--muted" onClick={() => setSelected(new Set())}>
                   Auswahl leeren
                 </button>
@@ -625,6 +706,7 @@ export default function AutoStrategyPanel({ filters, onApply }) {
                     <th>Name</th>
                     <th>Quote</th>
                   </>,
+                  false,
                 )}
               </thead>
               <tbody>

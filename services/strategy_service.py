@@ -79,6 +79,11 @@ PREMATCH_PERCENTILE_METRICS = (
     "power_diff_venue",
     "tempo_home_venue",
     "tempo_away_venue",
+    "xg_ratio",
+    "xga_ratio",
+    "xg_ratio_venue",
+    "xga_ratio_venue",
+    "tempo_sum_venue",
 )
 
 PERCENTILE_METRIC_LABELS = {
@@ -1309,11 +1314,17 @@ _POWER_TEMPO_PARTS = {
     "power_away_venue": ("awayteam_away_xg", "awayteam_away_xga", "/"),
     "tempo_home_venue": ("hometeam_home_xg", "hometeam_home_xga", "+"),
     "tempo_away_venue": ("awayteam_away_xg", "awayteam_away_xga", "+"),
+    # Vergleich Heim ÷ Gast: > 1 = Heimteam erzeugt (xG) bzw. lässt zu (xGA) mehr als der Gast
+    "xg_ratio": ("form2_home_avg_xg", "form2_away_avg_xg", "/"),
+    "xga_ratio": ("form2_home_avg_xga", "form2_away_avg_xga", "/"),
+    "xg_ratio_venue": ("hometeam_home_xg", "awayteam_away_xg", "/"),
+    "xga_ratio_venue": ("hometeam_home_xga", "awayteam_away_xga", "/"),
 }
 _POWER_TEMPO_COMBINED = {
     "power_diff": ("power_home", "power_away", "-"),
     "power_diff_venue": ("power_home_venue", "power_away_venue", "-"),
     "tempo_sum": ("tempo_home", "tempo_away", "+"),
+    "tempo_sum_venue": ("tempo_home_venue", "tempo_away_venue", "+"),
 }
 POWER_TEMPO_METRICS = (*_POWER_TEMPO_PARTS, *_POWER_TEMPO_COMBINED)
 
@@ -1535,6 +1546,11 @@ RANKABLE_METRICS = (
     "power_diff_venue",
     "tempo_home_venue",
     "tempo_away_venue",
+    "xg_ratio",
+    "xga_ratio",
+    "xg_ratio_venue",
+    "xga_ratio_venue",
+    "tempo_sum_venue",
 )
 
 METRIC_DESCRIPTIONS = {
@@ -1666,6 +1682,11 @@ METRIC_DESCRIPTIONS = {
     "power_diff_venue": "Power Home (Heimspiele) − Power Away (Auswärtsspiele).",
     "tempo_home_venue": "Wie Tempo Home, aber nur Heimspiele des Heimteams.",
     "tempo_away_venue": "Wie Tempo Away, aber nur Auswärtsspiele des Gastteams.",
+    "xg_ratio": "Ø xG Heimteam ÷ Ø xG Gast (Saison). Über 1 = Heimteam erzeugt mehr Chancen.",
+    "xga_ratio": "Ø xGA Heimteam ÷ Ø xGA Gast (Saison). Unter 1 = Heimteam lässt weniger zu.",
+    "xg_ratio_venue": "xG Heimteam (nur Heimspiele) ÷ xG Gast (nur Auswärtsspiele).",
+    "xga_ratio_venue": "xGA Heimteam (nur Heimspiele) ÷ xGA Gast (nur Auswärtsspiele).",
+    "tempo_sum_venue": "Heim (xG+xGA, Heimspiele) + Gast (xG+xGA, Auswärtsspiele) — Offenheit des Spiels (Over/Under).",
 }
 
 RULE_DESCRIPTIONS = {
@@ -1757,6 +1778,11 @@ METRIC_DISPLAY_NAMES = {
     "power_diff_venue": "Power Home − Away (Venue)",
     "tempo_home_venue": "Tempo Home (Heimspiele) xG + xGA",
     "tempo_away_venue": "Tempo Away (Auswärtsspiele) xG + xGA",
+    "xg_ratio": "xG Home ÷ xG Away (Saison)",
+    "xga_ratio": "xGA Home ÷ xGA Away (Saison)",
+    "xg_ratio_venue": "xG Home ÷ xG Away (Venue)",
+    "xga_ratio_venue": "xGA Home ÷ xGA Away (Venue)",
+    "tempo_sum_venue": "Tempo Home + Away (Venue)",
 }
 PERCENTILE_METRIC_LABELS.update(METRIC_DISPLAY_NAMES)
 
@@ -1927,6 +1953,11 @@ BUCKET_METRICS = (
     "power_diff_venue",
     "tempo_home_venue",
     "tempo_away_venue",
+    "xg_ratio",
+    "xga_ratio",
+    "xg_ratio_venue",
+    "xga_ratio_venue",
+    "tempo_sum_venue",
 )
 
 

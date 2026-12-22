@@ -233,6 +233,31 @@ const CORR_METRIC_HELP_RAW = [
     text: 'Wie Tempo Away, aber nur Auswärtsspiele des Gastteams.',
   },
   {
+    key: 'xg_ratio',
+    label: 'xg_ratio',
+    text: 'Ø xG Heimteam ÷ Ø xG Gast (Saison). Über 1 = Heimteam erzeugt mehr Chancen.',
+  },
+  {
+    key: 'xga_ratio',
+    label: 'xga_ratio',
+    text: 'Ø xGA Heimteam ÷ Ø xGA Gast (Saison). Unter 1 = Heimteam lässt weniger zu.',
+  },
+  {
+    key: 'xg_ratio_venue',
+    label: 'xg_ratio_venue',
+    text: 'xG Heimteam (nur Heimspiele) ÷ xG Gast (nur Auswärtsspiele).',
+  },
+  {
+    key: 'xga_ratio_venue',
+    label: 'xga_ratio_venue',
+    text: 'xGA Heimteam (nur Heimspiele) ÷ xGA Gast (nur Auswärtsspiele).',
+  },
+  {
+    key: 'tempo_sum_venue',
+    label: 'tempo_sum_venue',
+    text: 'Heim (xG+xGA, Heimspiele) + Gast (xG+xGA, Auswärtsspiele) — Offenheit des Spiels (Over/Under).',
+  },
+  {
     key: 'sot_tempo',
     label: 'sot_tempo',
     text: 'Ø Torschüsse aufs Tor pro Spiel (eigene + zugelassene), beide Teams addiert. Hoch = offene, schussreiche Spiele — im Test gut für Over.',

@@ -183,6 +183,11 @@ const CMP_ATTRS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  { value: 'xg_ratio', label: 'xg_ratio' },
+  { value: 'xga_ratio', label: 'xga_ratio' },
+  { value: 'xg_ratio_venue', label: 'xg_ratio_venue' },
+  { value: 'xga_ratio_venue', label: 'xga_ratio_venue' },
+  { value: 'tempo_sum_venue', label: 'tempo_sum_venue' },
   ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
@@ -229,6 +234,11 @@ const PCT_METRICS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  { value: 'xg_ratio', label: 'xg_ratio' },
+  { value: 'xga_ratio', label: 'xga_ratio' },
+  { value: 'xg_ratio_venue', label: 'xg_ratio_venue' },
+  { value: 'xga_ratio_venue', label: 'xga_ratio_venue' },
+  { value: 'tempo_sum_venue', label: 'tempo_sum_venue' },
   ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
@@ -297,6 +307,11 @@ const BUCKET_METRICS = withMetricNames([
   { value: 'power_diff_venue', label: 'power_diff_venue' },
   { value: 'tempo_home_venue', label: 'tempo_home_venue' },
   { value: 'tempo_away_venue', label: 'tempo_away_venue' },
+  { value: 'xg_ratio', label: 'xg_ratio' },
+  { value: 'xga_ratio', label: 'xga_ratio' },
+  { value: 'xg_ratio_venue', label: 'xg_ratio_venue' },
+  { value: 'xga_ratio_venue', label: 'xga_ratio_venue' },
+  { value: 'tempo_sum_venue', label: 'tempo_sum_venue' },
   ...TEAM_FEATURE_KEYS.map((k) => ({ value: k, label: k })),
 ])
 
