@@ -16,6 +16,17 @@ function streakCell(v) {
   return <span className={cls}>{n}</span>
 }
 
+/** Längste bzw. Median-Serie; rot, wenn die aktuelle Under-Serie sie erreicht */
+function streakRefCell(v, current, title) {
+  if (v == null) return <span className="badge empty">—</span>
+  const reached = v > 0 && Math.abs(Number(current) || 0) >= v
+  return (
+    <span className={reached ? 'diff-neg' : ''} title={title}>
+      {String(v).replace('.', ',')}
+    </span>
+  )
+}
+
 function progCell(row, m) {
   const p = row[`prog${m}`]
   if (p == null) return <span className="badge empty">—</span>
@@ -172,7 +183,21 @@ export default function LeagueTable({
               <th onClick={() => toggleSort('name')}>Liga</th>
               <th className="num" onClick={() => toggleSort('today')}>Heute</th>
               <th className="num" onClick={() => toggleSort('games_2026')}>Spiele</th>
-              <th className="num" onClick={() => toggleSort(streakKey)}>Streak</th>
+              <th className="num" onClick={() => toggleSort(streakKey)} title="Aktuelle Under-Serie (Spiele in Folge unter der Linie)">Streak</th>
+              <th
+                className="num"
+                onClick={() => toggleSort(`max_under_streak${m}`)}
+                title="Längste Under-Serie über alle angezeigten Saisons. Rot = aktuelle Serie hat sie erreicht."
+              >
+                Max
+              </th>
+              <th
+                className="num"
+                onClick={() => toggleSort(`med_under_streak${m}`)}
+                title="Median der Under-Serien (nur Serien ab 2 Spielen) über alle angezeigten Saisons. Rot = aktuelle Serie ist mindestens so lang."
+              >
+                Median
+              </th>
               {yearsRev.map((y) => (
                 <th key={y} className="num" onClick={() => toggleSort(`${prefix}_${y}`)}>
                   O{label(metric)} '{String(y).slice(2)}
@@ -226,6 +251,20 @@ export default function LeagueTable({
                   </td>
                   <td className="num">{row.games_2026 ?? 0}</td>
                   <td className="num">{streakCell(row[streakKey])}</td>
+                  <td className="num">
+                    {streakRefCell(
+                      row[`max_under_streak${m}`],
+                      row[streakKey],
+                      `Längste Over-Serie: ${row[`max_over_streak${m}`] ?? '—'}`,
+                    )}
+                  </td>
+                  <td className="num">
+                    {streakRefCell(
+                      row[`med_under_streak${m}`],
+                      row[streakKey],
+                      `Median Over-Serie: ${row[`med_over_streak${m}`] ?? '—'}`,
+                    )}
+                  </td>
                   {yearsRev.map((y) => (
                     <td key={y} className="num">
                       {row[`${prefix}_${y}`] ?? '0.0%'}

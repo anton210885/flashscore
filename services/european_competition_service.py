@@ -151,7 +151,7 @@ def compute_over_stats(games: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         totals.append(float(t))
 
     n = len(totals)
-    out: Dict[str, Any] = {"n": n}
+    out: Dict[str, Any] = {"n": n, "_totals": totals}
 
     def pct(count: int, denom: int) -> str:
         if denom <= 0:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import statistics
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -185,6 +186,35 @@ XG_FULL = 0.9  # ab diesem Anteil gilt eine Liga als „hat immer xG“
 XG_PARTIAL = 0.3
 
 
+def streak_summary(seasons: Sequence[Sequence[float]]) -> Dict[str, Any]:
+    """Längste und Median-Serie über alle Saisons, je Linie; Serien laufen nicht über Saisongrenzen.
+
+    Under-Serie = Spiele in Folge unter der Linie, Over-Serie = darüber. Median wie bei den
+    Strategien erst ab 2 Spielen in Folge.
+    """
+    out: Dict[str, Any] = {}
+    for line in (2.5, 3.5, 4.5):
+        runs: Dict[bool, List[int]] = {True: [], False: []}  # True = Over
+        for totals in seasons:
+            prev, n = None, 0
+            for t in totals:
+                over = t > line
+                if over == prev:
+                    n += 1
+                    continue
+                if prev is not None:
+                    runs[prev].append(n)
+                prev, n = over, 1
+            if prev is not None:
+                runs[prev].append(n)
+        key = str(line).replace(".", "")
+        for name, lst in (("under", runs[False]), ("over", runs[True])):
+            real = [r for r in lst if r >= 2]
+            out[f"max_{name}_streak{key}"] = max(lst) if lst else None
+            out[f"med_{name}_streak{key}"] = statistics.median(real) if real else None
+    return out
+
+
 def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     # Nur wirklich beendete Spiele (kein Live 0:0) — neueste zuerst
     games = conn.execute(
@@ -365,6 +395,7 @@ def enrich_league(
         avg_and_diff(hist_vals_35, "over35_2026")
         avg_and_diff(hist_vals_45, "over45_2026")
         row.update(league_forecast.forecast(cur_totals, cur_xg, hist_totals))
+        row.update(streak_summary([cur_totals, *hist_totals]))
         for k in ("goals_pg", "xg_pg", "goals_xg_pg", "goals_minus_xg", "xg_n", "xg_bad", "xg_pending"):
             row[k] = cur_st.get(k)
         # xG-Abdeckung: aktuelle Saison, bei < 20 Spielen zusätzlich die Vorsaison
@@ -489,8 +520,10 @@ def european_overview() -> Dict[str, Any]:
                 "today": int((today_map.get(lid) or {}).get(phase_key, 0)),
             }
             hist_25: List[float] = []
+            seasons: List[List[float]] = []
             for y in years:
                 st = stats_for_league_year(conn, lid, int(y), phase_key)
+                seasons.append(st.pop("_totals", []))
                 row[f"games_{y}"] = st.get("n", 0)
                 for k in ("over25", "over35", "over45", "over55",
                           "last10_over25", "last10_over35", "last10_over45", "last10_over55",
@@ -501,6 +534,7 @@ def european_overview() -> Dict[str, Any]:
                     p = _parse_pct(st.get("over25"))
                     if p is not None:
                         hist_25.append(p)
+            row.update(streak_summary(seasons))
             if hist_25:
                 avg = sum(hist_25) / len(hist_25)
                 row["avg_over25"] = f"{avg:.1f}%"
@@ -714,6 +748,7 @@ def league_detail(
     for y in years:
         if league_id in EURO_LEAGUE_IDS:
             st = stats_for_league_year(conn, league_id, int(y), phase)
+            st.pop("_totals", None)
         else:
             st = league_year_stats(conn, league_id, int(y))
         series.append(
