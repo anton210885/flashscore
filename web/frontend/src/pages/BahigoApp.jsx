@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import SeriesStatus from '../components/SeriesStatus'
+import Changelog from '../components/Changelog'
+import { APP_VERSION } from '../changelog'
 import { fmtKickoff, notStarted, num, pinnacleOdds, readSetting, signed, stats, writeSetting } from '../betAdvice'
 
 /** Handy-App für Bahigo: Tipps von Strategien mit positiver Bilanz, Tippen öffnet die Bahigo-Suche,
@@ -459,7 +461,15 @@ export default function BahigoApp() {
     <div className="sl-app">
       <header className="sl-header">
         <div className="sl-title">
-          Bahigo Tipps
+          Bahigo Tipps{' '}
+          <button
+            type="button"
+            className="cl-open"
+            onClick={() => setTab(tab === 'changelog' ? 'tips' : 'changelog')}
+            title="Änderungen anzeigen"
+          >
+            v{APP_VERSION}
+          </button>
           {loading ? <span className="muted"> · lädt…</span> : null}
         </div>
         <button type="button" className="sl-btn" onClick={load}>
@@ -588,6 +598,7 @@ export default function BahigoApp() {
         ) : null}
 
         {tab === 'series' ? <SeriesStatus /> : null}
+        {tab === 'changelog' ? <Changelog /> : null}
 
         {tab === 'stats' ? (
           <>

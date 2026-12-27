@@ -11,6 +11,8 @@ import FeaturesPage from './pages/FeaturesPage'
 import SettingsPage from './pages/SettingsPage'
 import VerificationPage from './pages/VerificationPage'
 import SeriesPage from './pages/SeriesPage'
+import ChangelogPage from './pages/ChangelogPage'
+import { APP_VERSION } from './changelog'
 import AssistantPage from './pages/AssistantPage'
 import MLPage from './pages/MLPage'
 import SwisslosApp from './pages/SwisslosApp'
@@ -55,15 +57,17 @@ export default function App() {
           {isAdmin ? <NavLink to="/sstats">SStats Params</NavLink> : null}
           {isAdmin ? <NavLink to="/admin">Konten</NavLink> : null}
           {isAdmin ? <NavLink to="/settings">Einstellungen</NavLink> : null}
+          <NavLink to="/changelog">Änderungen</NavLink>
         </nav>
         <div className={`status ${health ? 'ok' : ''}`}>
           {health === null ? 'API…' : health ? 'API online' : 'API offline – Backend starten'}
-          {health?.version ? (
-            <span className="app-version" title={`Stand: ${health.commit_date || '—'}`}>
-              {' · '}
-              {health.version}
-            </span>
-          ) : null}
+          <NavLink
+            to="/changelog"
+            className="app-version"
+            title={`Änderungen anzeigen · Build ${health?.version || '—'} · Stand ${health?.commit_date || '—'}`}
+          >
+            {' · '}v{APP_VERSION}
+          </NavLink>
         </div>
         <AccountMenu />
       </header>
@@ -80,6 +84,7 @@ export default function App() {
         <Route path="/ml" element={<MLPage />} />
         <Route path="/past" element={<Navigate to="/strategy" replace />} />
         <Route path="/features" element={<FeaturesPage />} />
+        <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/european" element={<Navigate to="/ligen/european" replace />} />
         <Route path="/sstats" element={isAdmin ? <SstatsParamsPage /> : <Navigate to="/" replace />} />

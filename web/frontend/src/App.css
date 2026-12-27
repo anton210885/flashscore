@@ -2301,3 +2301,19 @@ code {
   .ss .ss-cell { font-size: .78rem; padding: .4rem .25rem .4rem 0; }
   .ss-cell small { font-size: .66rem; }
 }
+
+/* Änderungen je Version */
+.topbar .app-version { color: inherit; text-decoration: none; }
+.topbar .app-version:hover { opacity: 1; text-decoration: underline; }
+.cl { max-width: 760px; }
+.cl-version { padding: .9rem 0; border-bottom: 1px solid var(--border); }
+.cl-version h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; margin: 0; font-size: 1.05rem; }
+.cl-version time { margin-left: auto; color: var(--muted); font-size: .82rem; font-weight: 400; }
+.cl-version p { margin: .15rem 0 .5rem; color: var(--muted); }
+.cl-version ul { margin: 0; padding: 0; list-style: none; }
+.cl-version li { display: grid; grid-template-columns: 4.6rem 1fr; gap: .5rem; padding: .22rem 0; font-size: .92rem; line-height: 1.45; }
+.cl-kind { align-self: start; padding: .05rem .4rem; border-radius: 6px; font-size: .74rem; line-height: 1.5; text-align: center; background: var(--accent-soft); color: var(--accent); }
+.cl-kind--neu { background: rgba(63, 185, 80, .15); color: #3fb950; }
+.cl-kind--fix { background: rgba(251, 191, 36, .15); color: var(--yellow); }
+.cl-current { padding: .05rem .5rem; border-radius: 6px; font-size: .74rem; font-weight: 500; background: var(--accent); color: #fff; }
+.cl-open { min-height: 32px; padding: .1rem .5rem; font: inherit; font-size: .75rem; font-weight: 400; color: var(--muted); background: none; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
