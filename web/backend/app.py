@@ -476,6 +476,18 @@ def verification(request: Request, strategy_id: Optional[str] = Query(None)):
     return rep
 
 
+@app.get("/api/series-status")
+def series_status(request: Request, basis: str = Query("backtest", pattern="^(backtest|verification)$")):
+    """Profit der nächsten Wette nach n Niederlagen/Gewinnen in Folge, je eigene Strategie."""
+    from services import series_status_service
+
+    conn = db_connect(os.path.join(ROOT, "data", "flashscore.db"))
+    try:
+        return series_status_service.report(conn, presets_svc.visible_presets(auth.current_user(request)), basis)
+    finally:
+        conn.close()
+
+
 def _notify_call(fn):
     """notify_service-Aufruf mit eigener DB-Verbindung; Telegram-Fehler → 400 mit Text."""
     from services import telegram_service as tg

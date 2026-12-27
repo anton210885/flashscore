@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import SeriesStatus from '../components/SeriesStatus'
 import { fmtKickoff, notStarted, num, pinnacleOdds, readSetting, signed, stats, writeSetting } from '../betAdvice'
 
 /** Handy-App für Bahigo: Tipps von Strategien mit positiver Bilanz, Tippen öffnet die Bahigo-Suche,
@@ -586,6 +587,8 @@ export default function BahigoApp() {
           </>
         ) : null}
 
+        {tab === 'series' ? <SeriesStatus /> : null}
+
         {tab === 'stats' ? (
           <>
             <div className="bh-stfilter">
@@ -671,7 +674,7 @@ export default function BahigoApp() {
         ) : null}
       </main>
 
-      <nav className="sl-tabbar">
+      <nav className="sl-tabbar sl-tabbar--4">
         <button type="button" className={tab === 'tips' ? 'active' : ''} onClick={() => setTab('tips')}>
           <span className="sl-tab-icon">★</span>
           Tipps{openCount ? <span className="sl-badge">{openCount}</span> : null}
@@ -683,6 +686,10 @@ export default function BahigoApp() {
         <button type="button" className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
           <span className="sl-tab-icon">∑</span>
           Strategien
+        </button>
+        <button type="button" className={tab === 'series' ? 'active' : ''} onClick={() => setTab('series')}>
+          <span className="sl-tab-icon">⇅</span>
+          Serien
         </button>
       </nav>
     </div>

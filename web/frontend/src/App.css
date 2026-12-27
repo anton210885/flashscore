@@ -2259,3 +2259,41 @@ code {
 .auto-best { font-size: .82rem; white-space: nowrap; }
 .auto-best-roi { font-size: .75rem; opacity: .85; }
 .auto-best-box { margin: .5rem 0; font-size: .9rem; line-height: 1.5; }
+
+/* Serien-Status: passt ohne seitliches Scrollen aufs Handy */
+.series-page { padding: 1rem 1.4rem; min-width: 0; }
+.series-page h1 { font-size: 1.3rem; margin: 0 0 .8rem; }
+.ss { max-width: 900px; min-width: 0; }
+.ss-pos { color: #3fb950; }
+.ss-neg { color: #f85149; }
+.ss-seg { display: flex; gap: .35rem; margin-bottom: .5rem; }
+.ss-seg button { flex: 1; min-height: 40px; padding: .3rem; font: inherit; font-size: .82rem; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.ss-seg button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ss-filter { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .85rem; }
+.ss-filter select, .ss-filter input { width: auto; min-width: 0; font-size: 16px; padding: .3rem .4rem; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; }
+.ss-filter option { color: #111; background: #fff; }
+.ss-filter input { width: 4.5rem; }
+.ss-hint { color: var(--muted); font-size: .8rem; line-height: 1.45; margin: .6rem 0; }
+.ss table { width: 100%; min-width: 0; border-collapse: collapse; }
+.ss-table { table-layout: fixed; }
+.ss-table thead th { width: 15%; padding: 0; position: static; text-align: right; }
+.ss-table thead th:first-child { width: 25%; text-align: left; }
+.ss-table th button { width: 100%; padding: .55rem .25rem; background: none; border: none; color: inherit; font: inherit; font-size: .78rem; text-align: inherit; cursor: pointer; }
+.ss-table tbody th { padding: 0; text-align: left; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); background: none; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; position: static; }
+.ss-row { cursor: pointer; }
+.ss .ss-cell { padding: .4rem .25rem; text-align: right; font-size: .88rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ss-cell small { display: block; color: var(--muted); font-size: .72rem; }
+.ss-pale { opacity: .4; }
+.ss .ss-now { background: rgba(56, 139, 253, .25); box-shadow: inset 0 0 0 1px rgba(56, 139, 253, .8); }
+.ss .ss-open { padding: .5rem .25rem .8rem; white-space: normal; }
+.ss-details p { margin: 0 0 .4rem; font-size: .82rem; }
+.ss .ss-details th, .ss .ss-details td { width: auto; padding: .25rem; font-size: .8rem; text-align: right; position: static; }
+.ss .ss-details th:first-child, .ss .ss-details td:first-child { width: 36%; text-align: left; white-space: nowrap; }
+.ss-total td { font-weight: 700; }
+.sl-tabbar.sl-tabbar--4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 640px) {
+  .series-page { padding: .8rem .6rem; }
+  .ss-table th button { font-size: .7rem; padding: .5rem .1rem; }
+  .ss .ss-cell { font-size: .78rem; padding: .4rem .25rem .4rem 0; }
+  .ss-cell small { font-size: .66rem; }
+}

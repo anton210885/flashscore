@@ -10,6 +10,7 @@ import AutoStrategyPage from './pages/AutoStrategyPage'
 import FeaturesPage from './pages/FeaturesPage'
 import SettingsPage from './pages/SettingsPage'
 import VerificationPage from './pages/VerificationPage'
+import SeriesPage from './pages/SeriesPage'
 import AssistantPage from './pages/AssistantPage'
 import MLPage from './pages/MLPage'
 import SwisslosApp from './pages/SwisslosApp'
@@ -46,6 +47,7 @@ export default function App() {
           <NavLink to="/strategy">Strategie</NavLink>
           <NavLink to="/auto-strategy">Auto-Strategie</NavLink>
           <NavLink to="/verification">Verifikation</NavLink>
+          <NavLink to="/serien">Serien</NavLink>
           <NavLink to="/assistant">Wett-Assistent</NavLink>
           <NavLink to="/ml">Machine Learning</NavLink>
           <NavLink to="/features">Features</NavLink>
@@ -73,6 +75,7 @@ export default function App() {
         <Route path="/strategy" element={<StrategyPage />} />
         <Route path="/auto-strategy" element={<AutoStrategyPage />} />
         <Route path="/verification" element={<VerificationPage />} />
+        <Route path="/serien" element={<SeriesPage />} />
         <Route path="/assistant" element={<AssistantPage />} />
         <Route path="/ml" element={<MLPage />} />
         <Route path="/past" element={<Navigate to="/strategy" replace />} />
