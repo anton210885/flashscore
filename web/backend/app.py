@@ -477,13 +477,24 @@ def verification(request: Request, strategy_id: Optional[str] = Query(None)):
 
 
 @app.get("/api/series-status")
-def series_status(request: Request, basis: str = Query("backtest", pattern="^(backtest|verification)$")):
-    """Profit der nächsten Wette nach n Niederlagen/Gewinnen in Folge, je eigene Strategie."""
+def series_status(
+    request: Request,
+    basis: str = Query("backtest", pattern="^(backtest|verification)$"),
+    strategy_id: Optional[str] = Query(None),
+):
+    """Profit der nächsten Wette nach n Niederlagen/Gewinnen in Folge: je eigene Strategie,
+    mit strategy_id je Liga dieser Strategie."""
     from services import series_status_service
 
+    mine = presets_svc.visible_presets(auth.current_user(request))
+    preset = next((p for p in mine if p.get("id") == strategy_id), None) if strategy_id else None
+    if strategy_id and not preset:
+        raise HTTPException(status_code=404, detail="Strategie nicht gefunden.")
     conn = db_connect(os.path.join(ROOT, "data", "flashscore.db"))
     try:
-        return series_status_service.report(conn, presets_svc.visible_presets(auth.current_user(request)), basis)
+        if preset:
+            return series_status_service.league_report(conn, preset, basis)
+        return series_status_service.report(conn, mine, basis)
     finally:
         conn.close()
 

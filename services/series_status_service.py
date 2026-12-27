@@ -106,6 +106,57 @@ def _verification_bets(conn: sqlite3.Connection) -> Dict[str, List[Bet]]:
     return bets
 
 
+def _split_by_league(conn: sqlite3.Connection, sid: str, basis: str) -> Optional[Dict[str, List[Bet]]]:
+    """Wetten einer Strategie je Liga; None = Ligen sind (noch) nicht gespeichert."""
+    from services.verification_service import _epoch, league_name
+
+    out: Dict[str, List[Bet]] = {}
+    if basis == "verification":
+        for date, profit, void, country, league in conn.execute(
+            """SELECT date, profit, void_reason, country, league FROM verification_bets
+               WHERE strategy_id = ? AND settled_at IS NOT NULL ORDER BY date, game_id""",
+            (sid,),
+        ):
+            t = _epoch(date)
+            if t is None or (profit is None and void is None):
+                continue
+            bet = (t, 0.0 if void is not None else float(profit), 1.0)
+            out.setdefault(league_name(country, league), []).append(bet)
+        return out
+    row = conn.execute(
+        "SELECT seq_json, leagues_json FROM verification_strategy_stats WHERE strategy_id = ?", (sid,)
+    ).fetchone()
+    seq = json.loads((row and row[0]) or "null") or []
+    leagues = json.loads((row and row[1]) or "null")
+    if not seq:
+        return {}
+    if not leagues or len(leagues["idx"]) != len(seq):
+        return None
+    for (t, p), i in zip(seq, leagues["idx"]):
+        out.setdefault(leagues["names"][i], []).append((float(t), float(p), 1.0))
+    return out
+
+
+def league_report(conn: sqlite3.Connection, preset: Dict[str, Any], basis: str = "backtest") -> Dict[str, Any]:
+    """Wie report(), aber eine Zeile je Liga dieser Strategie. Die Serie läuft nur innerhalb der Liga."""
+    from services.verification_service import ensure_schema
+
+    if basis not in BASES:
+        raise ValueError(f"Unbekannte Datenbasis: {basis}")
+    ensure_schema(conn)
+    split = _split_by_league(conn, preset["id"], basis)
+    rows = [{"id": name, "name": name, "markets": [], **series_stats(b)} for name, b in (split or {}).items()]
+    rows.sort(key=lambda r: (-r["total"]["n"], r["name"]))
+    return {
+        "ok": True,
+        "basis": basis,
+        "duration_min": GAME_DURATION_SEC // 60,
+        "strategy": {"id": preset["id"], "name": preset.get("name")},
+        "pending": split is None,
+        "strategies": rows,
+    }
+
+
 def report(conn: sqlite3.Connection, presets: Sequence[Dict[str, Any]], basis: str = "backtest") -> Dict[str, Any]:
     from services import strategy_service as strat
     from services.verification_service import ensure_schema

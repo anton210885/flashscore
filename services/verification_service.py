@@ -70,6 +70,8 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN history_json TEXT")
     if "seq_json" not in cols:  # Backtest-Abfolge [[Zeit, Profit], …] für den Serien-Status
         conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN seq_json TEXT")
+    if "leagues_json" not in cols:  # Liga je Eintrag von seq_json (gleiche Reihenfolge)
+        conn.execute("ALTER TABLE verification_strategy_stats ADD COLUMN leagues_json TEXT")
     bet_cols = {r[1] for r in conn.execute("PRAGMA table_info(verification_bets)")}
     if "strategy_version" not in bet_cols:
         conn.execute("ALTER TABLE verification_bets ADD COLUMN strategy_version INTEGER")
@@ -158,6 +160,21 @@ def _seq_and_status_stats(results: List[Dict[str, Any]], med_loss: Any = None, m
         for g, v in agg.items()
     }
     return [[int(t), round(p, 3)] for t, p in seq[-SEQ_KEEP:]], by
+
+
+def league_name(country: Any, league: Any) -> str:
+    return " · ".join(str(x) for x in (country, league) if x) or "ohne Liga"
+
+
+def _seq_leagues(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Liga je Wette, gleiche Auswahl und Reihenfolge wie die Abfolge aus _seq_and_status_stats."""
+    rows = sorted(
+        ((t, league_name(r.get("country"), r.get("league"))) for r in results if r.get("profit") is not None and (t := _epoch(r.get("date"))) is not None),
+        key=lambda x: x[0],
+    )[-SEQ_KEEP:]
+    names = sorted({n for _, n in rows})
+    pos = {n: i for i, n in enumerate(names)}
+    return {"names": names, "idx": [pos[n] for _, n in rows]}
 
 
 def _streak_index(seq: List[List[float]]) -> Tuple[List[float], List[int]]:
@@ -325,19 +342,20 @@ def record_upcoming(conn: sqlite3.Connection, presets: List[Dict[str, Any]]) -> 
         conn.execute(
             """
             INSERT INTO verification_strategy_stats
-                (strategy_id, strategy_name, backtest_n, backtest_roi, history_json, seq_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (strategy_id, strategy_name, backtest_n, backtest_roi, history_json, seq_json, leagues_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(strategy_id) DO UPDATE SET
                 strategy_name = excluded.strategy_name,
                 backtest_n = excluded.backtest_n,
                 backtest_roi = excluded.backtest_roi,
                 history_json = excluded.history_json,
                 seq_json = excluded.seq_json,
+                leagues_json = excluded.leagues_json,
                 updated_at = excluded.updated_at
             """,
             (
                 sid, name, int(m.get("n") or 0), m.get("roi_pct"),
-                json.dumps(hist), json.dumps(seq), now,
+                json.dumps(hist), json.dumps(seq), json.dumps(_seq_leagues(buf), ensure_ascii=False), now,
             ),
         )
         up = a.get("upcoming") or {}

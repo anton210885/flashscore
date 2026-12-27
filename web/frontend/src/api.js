@@ -160,7 +160,8 @@ export const api = {
   notifyUnlink: () => del('/api/notify/link'),
   notifyTest: () => post('/api/notify/test', {}),
   notifyPrefs: (allHits) => post('/api/notify/prefs', { all_hits: allHits }),
-  seriesStatus: (basis) => get(`/api/series-status?basis=${basis}`),
+  seriesStatus: (basis, strategyId) =>
+    get(`/api/series-status?basis=${basis}${strategyId ? `&strategy_id=${encodeURIComponent(strategyId)}` : ''}`),
   verificationScan: () => post('/api/verification/scan', {}),
   verificationPlaced: (body) => post('/api/verification/placed', body),
   verificationUnplaced: (betId) => del(`/api/verification/placed/${betId}`),

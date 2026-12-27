@@ -44,7 +44,7 @@ function Cell({ c, minN, now }) {
   )
 }
 
-function Details({ s }) {
+function Details({ s, onSplit }) {
   const rows = [
     ...s.after_loss.map((c, i) => [`nach ${STEPS[i]} verloren`, c]),
     ...s.after_win.map((c, i) => [`nach ${STEPS[i]} gewonnen`, c]),
@@ -56,6 +56,11 @@ function Details({ s }) {
         Jetzt: <b>{streakText(s.current)}</b> · längste Verlustserie <b>{s.max_loss}</b> · längste Gewinnserie{' '}
         <b>{s.max_win}</b>
       </p>
+      {onSplit ? (
+        <button type="button" className="ss-split" onClick={onSplit}>
+          Nach Ligen aufteilen →
+        </button>
+      ) : null}
       <table>
         <thead>
           <tr>
@@ -99,6 +104,8 @@ export default function SeriesStatus() {
   const [minText, setMinText] = useState(() => String(readSetting('ssMinN', 10)))
   const [market, setMarket] = useState('')
   const [sort, setSort] = useState({ key: 'name', dir: 1 })
+  const [split, setSplit] = useState(null) // Strategie, die nach Ligen aufgeteilt ist
+  const [showSmall, setShowSmall] = useState(false)
   const [open, setOpen] = useState(null)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -113,13 +120,13 @@ export default function SeriesStatus() {
     setData(null)
     setError('')
     api
-      .seriesStatus(basis)
+      .seriesStatus(basis, split?.id)
       .then((r) => alive && setData(r))
       .catch((e) => alive && setError(e.message))
     return () => {
       alive = false
     }
-  }, [basis])
+  }, [basis, split])
 
   const cols = useMemo(
     () =>
@@ -135,7 +142,9 @@ export default function SeriesStatus() {
   )
   const markets = useMemo(() => [...new Set((data?.strategies || []).flatMap((s) => s.markets))].sort(), [data])
   const rows = useMemo(() => {
-    const list = (data?.strategies || []).filter((s) => !market || s.markets.includes(market))
+    const list = (data?.strategies || []).filter((s) =>
+      split ? showSmall || s.total.n >= minN : !market || s.markets.includes(market),
+    )
     const col = cols.find((c) => c.key === sort.key)
     return list.sort((a, b) => {
       if (col) {
@@ -145,13 +154,22 @@ export default function SeriesStatus() {
           if (x != null || y != null) return x == null ? 1 : -1 // ohne Wetten immer unten
         } else if (x !== y) return (x - y) * sort.dir
       }
+      if (!col && sort.key === 'n' && a.total.n !== b.total.n) return b.total.n - a.total.n
       return String(a.name).localeCompare(String(b.name), 'de', { numeric: true }) * (col ? 1 : sort.dir)
     })
-  }, [data, market, cols, sort])
+  }, [data, market, cols, sort, split, showSmall, minN])
+  const hidden = split && !showSmall ? (data?.strategies || []).length - rows.length : 0
+
+  const changeSplit = (s) => {
+    setSplit(s)
+    setOpen(null)
+    setShowSmall(false)
+    setSort(s ? { key: 'n', dir: 1 } : { key: 'name', dir: 1 }) // Ligen: meiste Wetten zuerst
+  }
 
   const changeView = (v) => {
     setView(v)
-    setSort({ key: 'name', dir: 1 })
+    setSort(split ? { key: 'n', dir: 1 } : { key: 'name', dir: 1 })
   }
   const clickSort = (key) =>
     setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: key === 'name' ? 1 : -1 }))
@@ -177,16 +195,26 @@ export default function SeriesStatus() {
     <section className="ss">
       {seg(VIEWS, view, changeView)}
       {seg(BASES, basis, setBasis)}
+      {split ? (
+        <div className="ss-splithead">
+          <button type="button" className="ss-split" onClick={() => changeSplit(null)}>
+            ← Alle Strategien
+          </button>
+          <b>{split.name} nach Ligen</b>
+        </div>
+      ) : null}
       <div className="ss-filter">
-        <label>
-          Markt{' '}
-          <select value={market} onChange={(e) => setMarket(e.target.value)}>
-            <option value="">alle</option>
-            {markets.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
+        {split ? null : (
+          <label>
+            Markt{' '}
+            <select value={market} onChange={(e) => setMarket(e.target.value)}>
+              <option value="">alle</option>
+              {markets.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Mind. Wetten{' '}
           <input type="number" min="0" inputMode="numeric" value={minText} onChange={(e) => setMinText(e.target.value)} />
@@ -195,7 +223,7 @@ export default function SeriesStatus() {
       <p className="ss-hint">
         {view === 'now'
           ? '„Nächste“ = Profit aller früheren Wetten in genau der Lage, in der die Strategie jetzt steht.'
-          : `Profit der nächsten Wette, nachdem die Strategie 1×, 2× … hintereinander ${view === 'loss' ? 'verloren' : 'gewonnen'} hat. Blau = hier steht sie jetzt.`}{' '}
+          : `Profit der nächsten Wette, nachdem ${split ? 'die Strategie in dieser Liga' : 'die Strategie'} 1×, 2× … hintereinander ${view === 'loss' ? 'verloren' : 'gewonnen'} hat. Blau = hier steht sie jetzt.`}{' '}
         Zeile antippen für Details.
       </p>
       {error ? <div className="error-banner">{error}</div> : null}
@@ -204,7 +232,7 @@ export default function SeriesStatus() {
         <table className="ss-table">
           <thead>
             <tr>
-              {head('name', 'Strategie')}
+              {head('name', split ? 'Liga' : 'Strategie')}
               {cols.map((c) => head(c.key, c.label, c.title))}
             </tr>
           </thead>
@@ -215,6 +243,7 @@ export default function SeriesStatus() {
                   <th scope="row">
                     <button type="button" aria-expanded={open === s.id}>
                       {s.name}
+                      {split ? <small> {s.total.n} W.</small> : null}
                     </button>
                   </th>
                   {view === 'now' ? (
@@ -236,7 +265,7 @@ export default function SeriesStatus() {
                 {open === s.id ? (
                   <tr>
                     <td colSpan={cols.length + 1} className="ss-open">
-                      <Details s={s} />
+                      <Details s={s} onSplit={split ? null : () => changeSplit({ id: s.id, name: s.name })} />
                     </td>
                   </tr>
                 ) : null}
@@ -245,7 +274,16 @@ export default function SeriesStatus() {
           </tbody>
         </table>
       ) : null}
-      {data && !rows.length ? <p className="ss-hint">Keine Strategie für diesen Markt.</p> : null}
+      {hidden > 0 || (split && showSmall) ? (
+        <button type="button" className="ss-split" onClick={() => setShowSmall((v) => !v)}>
+          {showSmall ? 'Kleine Ligen ausblenden' : `${hidden} Ligen mit weniger als ${minN} Wetten zeigen`}
+        </button>
+      ) : null}
+      {data?.pending ? (
+        <p className="ss-hint">Die Ligen werden bei der nächsten stündlichen Prüfung gespeichert. Bis dahin „Verifikation“ wählen.</p>
+      ) : data && !rows.length && !hidden ? (
+        <p className="ss-hint">{split ? 'Noch keine abgerechneten Wetten.' : 'Keine Strategie für diesen Markt.'}</p>
+      ) : null}
       <p className="ss-hint">
         <b>* unter {CHANCE_N} Wetten: kann reiner Zufall sein.</b> Blass = weniger als {minN} Wetten. Untere Zahl =
         gewonnen–verloren. Profit in Einheiten bei Einsatz 1. Gezählt werden nur Ergebnisse, die vor dem Anpfiff

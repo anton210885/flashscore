@@ -95,3 +95,47 @@ def test_report_beide_datenbasen():
     assert fw["after_loss"][0]["profit"] == 0.8 and fw["current"] == 1
     with pytest.raises(ValueError):
         s.report(conn, presets, "quatsch")
+
+
+def _league_db():
+    from services import verification_service as v
+
+    conn = sqlite3.connect(":memory:")
+    v.ensure_schema(conn)
+    day = lambda d: f"2026-01-0{d}T15:00:00+00:00"  # noqa: E731
+    results = [  # unsortiert; die Wette ohne Profit zählt nirgends
+        {"date": day(3), "profit": 1.0, "country": "Schweiz", "league": "Super League"},
+        {"date": day(1), "profit": -1.0, "country": "Schweiz", "league": "Super League"},
+        {"date": day(2), "profit": 0.5, "country": "Italien", "league": "Serie B"},
+        {"date": day(4), "profit": None, "country": "Italien", "league": "Serie B"},
+    ]
+    seq, _ = v._seq_and_status_stats(results)
+    return conn, seq, v._seq_leagues(results)
+
+
+def _save(conn, seq, leagues):
+    import json
+
+    conn.execute(
+        "INSERT INTO verification_strategy_stats (strategy_id, seq_json, leagues_json) VALUES ('a', ?, ?)",
+        (json.dumps(seq), json.dumps(leagues) if leagues else None),
+    )
+
+
+def test_serie_laeuft_nur_innerhalb_der_liga():
+    conn, seq, leagues = _league_db()
+    _save(conn, seq, leagues)
+    r = s.league_report(conn, {"id": "a", "name": "A"})
+    assert [(x["name"], x["total"]["n"]) for x in r["strategies"]] == [("Schweiz · Super League", 2), ("Italien · Serie B", 1)]
+    # Der Gewinn in Italien dazwischen unterbricht die Serie in der Schweiz nicht
+    assert r["strategies"][0]["after_loss"][0]["profit"] == 1.0
+    assert r["strategies"][1]["total"]["profit"] == 0.5
+    whole = s.report(conn, [{"id": "a"}])["strategies"][0]
+    assert whole["total"]["n"] == sum(x["total"]["n"] for x in r["strategies"])
+
+
+def test_ligen_noch_nicht_gespeichert():
+    conn, seq, _ = _league_db()
+    _save(conn, seq, None)
+    r = s.league_report(conn, {"id": "a"})
+    assert r["pending"] and r["strategies"] == []

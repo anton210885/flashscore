@@ -2289,6 +2289,10 @@ code {
 .ss-details p { margin: 0 0 .4rem; font-size: .82rem; }
 .ss .ss-details th, .ss .ss-details td { width: auto; padding: .25rem; font-size: .8rem; text-align: right; position: static; }
 .ss .ss-details th:first-child, .ss .ss-details td:first-child { width: 36%; text-align: left; white-space: nowrap; }
+.ss-split { min-height: 36px; padding: .35rem .7rem; margin: .2rem 0 .5rem; font: inherit; font-size: .82rem; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.ss-splithead { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.ss-table tbody th small { display: block; color: var(--muted); font-weight: 400; }
+.ss-table tbody th, .ss-table tbody th button { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .ss-total td { font-weight: 700; }
 .sl-tabbar.sl-tabbar--4 { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 640px) {
