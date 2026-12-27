@@ -138,6 +138,29 @@ function seriesCell(b) {
   )
 }
 
+/** Minus-Status: verlorene Verifikations-Wetten in Folge vor dem Spiel; letzte Stufe = 5 und mehr */
+const LOSS_STEPS = [0, 1, 2, 3, 4, 5]
+const lossStep = (b) => (b.loss_status == null ? null : Math.min(b.loss_status, 5))
+const lossLabel = (k) => (k === 5 ? '5+' : String(k))
+
+function profitCell(x) {
+  if (!x || !x.n) return <span className="muted">—</span>
+  return (
+    <span title={`${x.n} Wetten · ${x.won} gewonnen · ROI ${signed((x.profit / x.n) * 100, 1)}%`}>
+      <span className={tone(x.profit)}>{signed(x.profit)}</span> <span className="muted">({x.n})</span>
+    </span>
+  )
+}
+
+function LossBadge({ k }) {
+  if (k == null) return <span className="muted">—</span>
+  return (
+    <span className={`loss-badge loss-badge--${Math.min(k, 3)}`} title={k ? `${k}× hintereinander verloren` : 'letzte Wette gewonnen oder noch keine'}>
+      {k}
+    </span>
+  )
+}
+
 /** Backtest-Kennzahlen, bei gewähltem Serien-Status nur Wetten/Profit/ROI dieser Gruppen */
 function btForSeries(bt, sel) {
   bt = bt || {}
@@ -221,6 +244,7 @@ export default function VerificationPage() {
   // Alle / nur bei Swisslos gesetzte / nicht gesetzte Wetten (Wett-Assistent „Gesetzt“)
   const [placedFilter, setPlacedFilter] = useState('all')
   const [sortBy, setSortBy] = useState('date_asc')
+  const [lossSel, setLossSel] = useState('') // Minus-Status der Liste; '' = alle
   const [seriesSel, setSeriesSel] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('fs-verif-series') || '[]')
@@ -374,10 +398,11 @@ export default function VerificationPage() {
     const rows = marketBets.filter(
       (b) =>
         (!strategy || b.strategy_id === strategy) &&
+        (lossSel === '' || lossStep(b) === Number(lossSel)) &&
         (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))),
     )
     return [...rows].sort(SORTS[sortBy])
-  }, [marketBets, strategy, status, sortBy])
+  }, [marketBets, strategy, status, sortBy, lossSel])
   // ROI je Serien-Status: Backtest (ganze Strategie) und Verifikation (abgerechnete Wetten, aktuelle Filter)
   const seriesStats = useMemo(() => {
     const out = {}
@@ -390,6 +415,30 @@ export default function VerificationPage() {
     for (const byG of Object.values(out)) for (const s of Object.values(byG)) s.roi_pct = (s.profit / s.n) * 100
     return out
   }, [marketBets])
+  // Profit je Strategie und Minus-Status (abgerechnete Wetten, aktuelle Filter oben); '' = alle Strategien
+  const lossStats = useMemo(() => {
+    const out = { '': {} }
+    for (const b of marketBets) {
+      const k = lossStep(b)
+      if (!isCounted(b) || k == null) continue
+      for (const id of ['', b.strategy_id]) {
+        for (const col of [k, 'all']) {
+          const s = ((out[id] ||= {})[col] ||= { n: 0, won: 0, profit: 0 })
+          s.n += 1
+          s.won += b.won === 1 ? 1 : 0
+          s.profit += Number(b.profit) || 0
+        }
+      }
+    }
+    return out
+  }, [marketBets])
+  const pickLoss = (id, k) => {
+    setStrategy(id)
+    setLossSel(String(k))
+    setStatus('abgerechnet')
+    setSortBy('settled_desc')
+    document.getElementById('verif-list')?.scrollIntoView({ behavior: 'smooth' })
+  }
   // Eine Strategie gewählt: live, bevorstehende und beendete Spiele zusammen zeigen
   const pickStrategy = (id) => {
     setStrategy(id)
@@ -636,6 +685,56 @@ export default function VerificationPage() {
       )}
 
       {summary.length ? (
+        <>
+          <h2 className="page-sub" style={{ marginTop: '0.75rem' }}>Profit je Strategie und Minus-Status</h2>
+          <p className="muted" style={{ margin: '0.2rem 0 0.4rem' }}>
+            Minus-Status = so viele Verifikations-Wetten hat die Strategie direkt vor dem Spiel hintereinander verloren.
+            Nach einem Gewinn wieder 0. In Klammern: Anzahl Wetten. Zahl anklicken zeigt diese Wetten.
+          </p>
+          <div className="table-wrap">
+            <table className="loss-table">
+              <thead>
+                <tr>
+                  <th>Strategie</th>
+                  <th className="num" title="Minus-Status für das nächste Spiel, Stand jetzt">Jetzt</th>
+                  {LOSS_STEPS.map((k) => (
+                    <th key={k} className="num" title={k ? `nach ${lossLabel(k)} Niederlage(n) in Folge` : 'nach einem Gewinn oder ganz am Anfang'}>
+                      Status {lossLabel(k)}
+                    </th>
+                  ))}
+                  <th className="num">Alle</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...summary, { strategy_id: '', strategy: 'Alle Strategien' }].map((s) => {
+                  const now = s.strategy_id ? summaryById[s.strategy_id]?.losing_streak ?? 0 : null
+                  const row = lossStats[s.strategy_id] || {}
+                  return (
+                    <tr key={s.strategy_id || 'all'} className={s.strategy_id ? undefined : 'loss-total'}>
+                      <td>{s.strategy}</td>
+                      <td className="num">{now == null ? '' : <LossBadge k={now} />}</td>
+                      {LOSS_STEPS.map((k) => (
+                        <td key={k} className={`num ${now != null && Math.min(now, 5) === k ? 'loss-now' : ''}`}>
+                          {row[k] ? (
+                            <button type="button" className="loss-cell" onClick={() => pickLoss(s.strategy_id, k)}>
+                              {profitCell(row[k])}
+                            </button>
+                          ) : (
+                            profitCell()
+                          )}
+                        </td>
+                      ))}
+                      <td className="num">{profitCell(row.all)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
+
+      {summary.length ? (
         <details className="series-stats" style={{ marginTop: '0.75rem' }}>
           <summary>
             <strong>Serien-Status</strong> — ROI je Lage vor dem Spiel (Backtest der ganzen Strategie / Verifikation)
@@ -683,7 +782,7 @@ export default function VerificationPage() {
         </details>
       ) : null}
 
-      <div className="toolbar" style={{ marginTop: '1rem' }}>
+      <div id="verif-list" className="toolbar" style={{ marginTop: '1rem' }}>
         <label>
           Strategie{' '}
           <select
@@ -713,6 +812,17 @@ export default function VerificationPage() {
             <option value="gewonnen">gewonnen</option>
             <option value="verloren">verloren</option>
             <option value="storniert">storniert (verschoben/abgesagt)</option>
+          </select>
+        </label>
+        <label title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor dem Spiel">
+          Minus-Status{' '}
+          <select value={lossSel} onChange={(e) => setLossSel(e.target.value)}>
+            <option value="">alle</option>
+            {LOSS_STEPS.map((k) => (
+              <option key={k} value={k}>
+                {lossLabel(k)}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -756,6 +866,9 @@ export default function VerificationPage() {
                 {isSL ? 'Pinnacle' : 'Swisslos'}
               </th>
               <th>Strategie</th>
+              <th className="num" title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor diesem Spiel; nach einem Gewinn wieder 0">
+                Minus-Status
+              </th>
               <th title="Serie der ganzen Strategie (Backtest) direkt vor diesem Spiel — Farbe: Lage gemessen an ihren eigenen Serien">
                 Serie vorher
               </th>
@@ -768,7 +881,7 @@ export default function VerificationPage() {
             {tableRows.map(({ bet: b, group, count }) =>
               group ? (
                 <tr key={`g-${group.key}`} className="group-row">
-                  <td colSpan={13}>
+                  <td colSpan={14}>
                     {group.label} ({count})
                   </td>
                 </tr>
@@ -815,6 +928,7 @@ export default function VerificationPage() {
                     </span>
                   ) : null}
                 </td>
+                <td className="num"><LossBadge k={b.loss_status} /></td>
                 <td>{seriesCell(b)}</td>
                 <td className="num">
                   {b.home_score == null ? '—' : `${b.home_score}:${b.away_score}`}

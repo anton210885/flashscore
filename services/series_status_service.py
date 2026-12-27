@@ -42,6 +42,25 @@ def streaks_before(bets: Sequence[Bet], duration: float = GAME_DURATION_SEC) -> 
     return out
 
 
+def losses_before(
+    kickoffs: Sequence[Optional[float]],
+    settled: Iterable[Tuple[float, float]],
+    duration: float = GAME_DURATION_SEC,
+) -> List[Optional[int]]:
+    """Minus-Status je Anpfiff: Niederlagen in Folge aus den vorher bekannten Ergebnissen.
+
+    0 = letzte Wette gewonnen oder noch keine. settled = (Anpfiff, Profit) der abgerechneten Wetten.
+    """
+    import bisect
+
+    rows = sorted(settled, key=lambda b: b[0])
+    known_at = [t + duration for t, _ in rows]
+    after = [0]
+    for _, profit in rows:
+        after.append(0 if profit > 0 else after[-1] + 1 if profit < 0 else after[-1])
+    return [None if t is None else after[bisect.bisect_right(known_at, t)] for t in kickoffs]
+
+
 def _stats(bets: Iterable[Bet]) -> Dict[str, Any]:
     rows = list(bets)
     won = sum(1 for b in rows if b[1] > 0)

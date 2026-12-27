@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.17.0',
+    date: '2026-12-27',
+    title: 'Minus-Status in der Verifikation',
+    items: [
+      ['neu', 'Jede Wette zeigt, wie oft die Strategie davor hintereinander verloren hat (0, 1, 2 …), nach einem Gewinn wieder 0'],
+      ['neu', 'Tabelle: Profit je Strategie und Minus-Status, Zahl anklicken zeigt die Wetten'],
+      ['neu', 'Wetten-Liste nach Minus-Status filtern'],
+    ],
+  },
+  {
     version: '1.16.0',
     date: '2026-12-27',
     title: 'Versionen und Änderungen',

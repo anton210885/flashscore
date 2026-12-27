@@ -139,3 +139,15 @@ def test_ligen_noch_nicht_gespeichert():
     _save(conn, seq, None)
     r = s.league_report(conn, {"id": "a"})
     assert r["pending"] and r["strategies"] == []
+
+
+def test_minus_status_zaehlt_hoch_und_nach_gewinn_auf_null():
+    bets = seq("V V G V P V")
+    t = [b[0] for b in bets]
+    # letzter Wert: offene Wette danach
+    assert s.losses_before(t + [6 * 24 * H], [(b[0], b[1]) for b in bets]) == [0, 1, 2, 0, 1, 1, 2]
+
+
+def test_minus_status_kennt_nur_beendete_spiele():
+    done = [(0, -1.0), (0, -1.0), (H, 1.0)]
+    assert s.losses_before([0, H, 2 * H, 3 * H, None], done) == [0, 0, 2, 0, None]

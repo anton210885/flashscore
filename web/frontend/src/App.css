@@ -2317,3 +2317,13 @@ code {
 .cl-kind--fix { background: rgba(251, 191, 36, .15); color: var(--yellow); }
 .cl-current { padding: .05rem .5rem; border-radius: 6px; font-size: .74rem; font-weight: 500; background: var(--accent); color: #fff; }
 .cl-open { min-height: 32px; padding: .1rem .5rem; font: inherit; font-size: .75rem; font-weight: 400; color: var(--muted); background: none; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+
+/* Verifikation: Minus-Status */
+.loss-badge { display: inline-block; min-width: 1.6em; padding: .05rem .35rem; border-radius: 6px; text-align: center; font-weight: 600; color: var(--muted); background: rgba(139, 148, 158, .12); }
+.loss-badge--1 { background: rgba(251, 191, 36, .15); color: var(--yellow); }
+.loss-badge--2 { background: rgba(245, 130, 11, .2); color: #f58a3c; }
+.loss-badge--3 { background: rgba(248, 81, 73, .2); color: #f85149; }
+.loss-cell { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.loss-cell:hover { text-decoration: underline; }
+.loss-table .loss-now { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.loss-table .loss-total td { border-top: 2px solid var(--border); font-weight: 600; }

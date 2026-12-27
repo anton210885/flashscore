@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from services import series_status_service
 from services import strategy_presets_service as presets_svc
 from services import strategy_service as strat
 from services import swisslos_odds_service
@@ -609,6 +610,16 @@ def report(
     by_strategy: Dict[str, List[Dict[str, Any]]] = {}
     for b in bets:
         by_strategy.setdefault(b["strategy_id"], []).append(b)
+    # Minus-Status: verlorene Verifikations-Wetten in Folge direkt vor dem Spiel (0 = keine)
+    for items in by_strategy.values():
+        times = [_epoch(b["date"]) for b in items]
+        settled = [
+            (t, 0.0 if b.get("void_reason") is not None else float(b["profit"] or 0))
+            for t, b in zip(times, items)
+            if t is not None and b["settled_at"] is not None
+        ]
+        for b, k in zip(items, series_status_service.losses_before(times, settled)):
+            b["loss_status"] = k
     names = {sid: items[-1]["strategy_name"] for sid, items in by_strategy.items()}
     for p in presets or []:
         sid = p.get("id")
