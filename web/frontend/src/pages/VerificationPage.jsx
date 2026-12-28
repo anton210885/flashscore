@@ -244,7 +244,8 @@ export default function VerificationPage() {
   // Alle / nur bei Swisslos gesetzte / nicht gesetzte Wetten (Wett-Assistent „Gesetzt“)
   const [placedFilter, setPlacedFilter] = useState('all')
   const [sortBy, setSortBy] = useState('date_asc')
-  const [lossSel, setLossSel] = useState('') // Minus-Status der Liste; '' = alle
+  const [lossSel, setLossSel] = useState([]) // gewählte Minus-Status-Stufen; leer = alle
+  const toggleLoss = (k) => setLossSel((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort()))
   const [seriesSel, setSeriesSel] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('fs-verif-series') || '[]')
@@ -325,7 +326,7 @@ export default function VerificationPage() {
   }, [book])
 
   // Markt- und Swisslos-Filter gelten für alles; Strategie/Status nur für die Wetten-Liste
-  const marketBets = useMemo(() => {
+  const baseBets = useMemo(() => {
     const rows = (data?.bets || []).filter(
       (b) =>
         (!market || b.market === market) &&
@@ -339,13 +340,27 @@ export default function VerificationPage() {
       .filter((b) => b.swisslos && b.odds_swisslos != null)
       .map((b) => ({ ...b, odds_pinnacle: b.odds_used, odds_used: b.odds_swisslos, profit: b.profit_swisslos }))
   }, [data, market, onlySwisslos, isSL, placedFilter, onlyCurrent, seriesSel])
+  // Zusätzlich nach Minus-Status; die Tabelle „Profit je Minus-Status“ zeigt weiter alle Stufen (baseBets)
+  const marketBets = useMemo(
+    () => (lossSel.length ? baseBets.filter((b) => lossSel.includes(lossStep(b))) : baseBets),
+    [baseBets, lossSel],
+  )
   const summary = useMemo(() => {
     const backtest = Object.fromEntries((data?.summary || []).map((s) => [s.strategy_id, s]))
     const groups = {}
     for (const b of marketBets) (groups[b.strategy_id] ||= []).push(b)
+    // Serien nur aus lückenlosen Wetten: mit Minus-Status-Filter die Serien ohne diesen Filter zeigen
+    const streaks = {}
+    if (lossSel.length) {
+      const full = {}
+      for (const b of baseBets) (full[b.strategy_id] ||= []).push(b)
+      for (const [id, rows] of Object.entries(full)) {
+        streaks[id] = Object.fromEntries(Object.entries(aggregate(rows)).filter(([k]) => k.includes('_streak')))
+      }
+    }
     // Gespeicherte Strategien ohne Treffer trotzdem zeigen (0 Wetten)
     // Mit Serien-Status-Auswahl alle Strategien zeigen (Backtest-Werte auch ohne passende Verifikations-Wette)
-    for (const s of data?.summary || []) if (!s.bets || seriesSel.length) groups[s.strategy_id] ||= []
+    for (const s of data?.summary || []) if (!s.bets || seriesSel.length || lossSel.length) groups[s.strategy_id] ||= []
     return Object.entries(groups)
       .map(([id, rows]) => ({
         strategy_id: id,
@@ -358,13 +373,15 @@ export default function VerificationPage() {
         history: backtest[id]?.history || [],
         outdated_bets: backtest[id]?.outdated_bets || 0,
         ...aggregate(rows),
+        ...streaks[id],
       }))
       .sort((a, b) => String(a.strategy).localeCompare(String(b.strategy)))
-  }, [data, marketBets, seriesSel])
+  }, [data, marketBets, baseBets, lossSel, seriesSel])
   const total = useMemo(() => aggregate(marketBets), [marketBets])
   const seriesLabel = seriesSel.length
     ? SERIES.filter((g) => seriesSel.includes(g.key)).map((g) => `${g.icon} ${g.label}`).join(', ')
     : ''
+  const lossText = lossSel.map(lossLabel).join(', ')
   const [stratSort, setStratSort] = useState('name')
   const summarySorted = useMemo(() => {
     if (stratSort === 'name') return summary
@@ -398,11 +415,10 @@ export default function VerificationPage() {
     const rows = marketBets.filter(
       (b) =>
         (!strategy || b.strategy_id === strategy) &&
-        (lossSel === '' || lossStep(b) === Number(lossSel)) &&
         (!status || b.status === status || (status === 'abgerechnet' && isCounted(b))),
     )
     return [...rows].sort(SORTS[sortBy])
-  }, [marketBets, strategy, status, sortBy, lossSel])
+  }, [marketBets, strategy, status, sortBy])
   // ROI je Serien-Status: Backtest (ganze Strategie) und Verifikation (abgerechnete Wetten, aktuelle Filter)
   const seriesStats = useMemo(() => {
     const out = {}
@@ -418,7 +434,7 @@ export default function VerificationPage() {
   // Profit je Strategie und Minus-Status (abgerechnete Wetten, aktuelle Filter oben); '' = alle Strategien
   const lossStats = useMemo(() => {
     const out = { '': {} }
-    for (const b of marketBets) {
+    for (const b of baseBets) {
       const k = lossStep(b)
       if (!isCounted(b) || k == null) continue
       for (const id of ['', b.strategy_id]) {
@@ -431,10 +447,10 @@ export default function VerificationPage() {
       }
     }
     return out
-  }, [marketBets])
+  }, [baseBets])
   const pickLoss = (id, k) => {
     setStrategy(id)
-    setLossSel(String(k))
+    setLossSel([k])
     setStatus('abgerechnet')
     setSortBy('settled_desc')
     document.getElementById('verif-list')?.scrollIntoView({ behavior: 'smooth' })
@@ -532,6 +548,18 @@ export default function VerificationPage() {
             </label>
           ))}
         </span>
+        <span
+          className="series-pick"
+          title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor dem Spiel — gilt für Gesamt, Verlauf, Pro Strategie und Liste. Nichts gewählt = alle."
+        >
+          Minus-Status:
+          {LOSS_STEPS.map((k) => (
+            <label key={k} className="chk" title={k ? `nach ${lossLabel(k)} Niederlage(n) in Folge` : 'nach einem Gewinn oder ganz am Anfang'}>
+              <input type="checkbox" checked={lossSel.includes(k)} onChange={() => toggleLoss(k)} />
+              {lossLabel(k)}
+            </label>
+          ))}
+        </span>
         <label
           className="chk"
           title="Wetten ausblenden, die mit älteren Filtern einer seither geänderten Strategie erfasst wurden"
@@ -576,6 +604,7 @@ export default function VerificationPage() {
 
       <h2 className="page-sub" style={{ marginTop: '0.5rem' }}>
         Pro Strategie{seriesLabel ? ` — nur Spiele mit Serie vorher: ${seriesLabel}` : ''}
+        {lossText ? ` — nur Minus-Status ${lossText}` : ''}
       </h2>
       <div className="toolbar" style={{ margin: '0 0 0.4rem' }}>
         <label>
@@ -594,6 +623,11 @@ export default function VerificationPage() {
             Wetten mit diesem Status
           </span>
         ) : null}
+        {lossText ? (
+          <span className="muted">
+            Der Minus-Status filtert nur die Spalten der Verifikation · Backtest und Serien-Spalten = alle Wetten
+          </span>
+        ) : null}
       </div>
       <TelegramBox notify={notify} />
       {!summary.length && !loading ? (
@@ -610,7 +644,7 @@ export default function VerificationPage() {
                   Backtest{seriesLabel ? ` · ${seriesLabel}` : ''}
                 </th>
                 <th colSpan={11} className="num" style={{ textAlign: 'center' }} title={`Echte Vorwärts-Wetten ab Start der Verifikation${seriesLabel ? ` — nur ${seriesLabel}` : ''}`}>
-                  Verifikation
+                  Verifikation{lossText ? ` · Minus-Status ${lossText}` : ''}
                 </th>
               </tr>
               <tr>
@@ -814,17 +848,11 @@ export default function VerificationPage() {
             <option value="storniert">storniert (verschoben/abgesagt)</option>
           </select>
         </label>
-        <label title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor dem Spiel">
-          Minus-Status{' '}
-          <select value={lossSel} onChange={(e) => setLossSel(e.target.value)}>
-            <option value="">alle</option>
-            {LOSS_STEPS.map((k) => (
-              <option key={k} value={k}>
-                {lossLabel(k)}
-              </option>
-            ))}
-          </select>
-        </label>
+        {lossText ? (
+          <button type="button" className="nav-btn" onClick={() => setLossSel([])} title="Filter aufheben">
+            Minus-Status {lossText} ✕
+          </button>
+        ) : null}
         <label>
           Sortierung{' '}
           <select

@@ -6,6 +6,12 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.18.0',
+    date: '2026-12-28',
+    title: 'Minus-Status als Filter für die Statistik',
+    items: [['neu', 'Verifikation: Minus-Status oben wählbar (auch mehrere), gilt für Gesamt, Profit-Verlauf, Pro Strategie und Liste']],
+  },
+  {
     version: '1.17.0',
     date: '2026-12-27',
     title: 'Minus-Status in der Verifikation',
