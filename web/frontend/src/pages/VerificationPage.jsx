@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import ProfitChart from '../components/ProfitChart'
@@ -161,6 +161,41 @@ function LossBadge({ k }) {
   )
 }
 
+/** Spiele, die zum Minus-Status einer Wette geführt haben: die Niederlagen in Folge, bei Status 0 der letzte Gewinn */
+function PrevGames({ bet, byId, isSL }) {
+  const games = (bet.loss_bets || []).map((id) => byId.get(id)).filter(Boolean)
+  return (
+    <tr className="prev-row">
+      <td colSpan={14}>
+        <div className="prev-head">
+          {bet.loss_status ? `Diese Spiele führten zu Minus-Status ${bet.loss_status}:` : 'Minus-Status 0, letzter Gewinn davor:'}
+        </div>
+        {games.length ? (
+          <ol className="prev-list">
+            {games.map((g) => {
+              const profit = isSL ? g.profit_swisslos : g.profit
+              return (
+                <li key={g.id}>
+                  <span className="muted">{fmtDate(g.date)}</span>
+                  <span>{g.home} – {g.away}</span>
+                  <span className="muted">{g.league || '—'}</span>
+                  <span>{g.market} @ {num(isSL ? g.odds_swisslos : g.odds_used)}</span>
+                  <strong>{g.home_score == null ? '—' : `${g.home_score}:${g.away_score}`}</strong>
+                  <span className={g.won === 1 ? 'pos' : 'neg'}>
+                    {g.status}{profit == null ? '' : ` ${signed(profit)}`}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        ) : (
+          <span className="muted">Noch kein Ergebnis dieser Strategie vor diesem Spiel.</span>
+        )}
+      </td>
+    </tr>
+  )
+}
+
 /** Backtest-Kennzahlen, bei gewähltem Serien-Status nur Wetten/Profit/ROI dieser Gruppen */
 function btForSeries(bt, sel) {
   bt = bt || {}
@@ -245,7 +280,16 @@ export default function VerificationPage() {
   const [placedFilter, setPlacedFilter] = useState('all')
   const [sortBy, setSortBy] = useState('date_asc')
   const [lossSel, setLossSel] = useState([]) // gewählte Minus-Status-Stufen; leer = alle
-  const toggleLoss = (k) => setLossSel((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort()))
+  const toggleLoss = (k) => {
+    setLossSel((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort()))
+    // Gefragt sind die gespielten Wetten mit diesem Status, nicht nur die offenen
+    if (!lossSel.length && status === 'offen') {
+      setStatus('abgerechnet')
+      setSortBy('settled_desc')
+    }
+  }
+  const [showPrev, setShowPrev] = useState(true) // mit Minus-Status-Filter: vorherige Spiele unter jeder Wette
+  const [prevOpen, setPrevOpen] = useState({}) // einzeln auf-/zugeklappt: Wett-ID → true/false
   const [seriesSel, setSeriesSel] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('fs-verif-series') || '[]')
@@ -382,6 +426,8 @@ export default function VerificationPage() {
     ? SERIES.filter((g) => seriesSel.includes(g.key)).map((g) => `${g.icon} ${g.label}`).join(', ')
     : ''
   const lossText = lossSel.map(lossLabel).join(', ')
+  const betById = useMemo(() => new Map((data?.bets || []).map((b) => [b.id, b])), [data])
+  const isPrevOpen = (b) => prevOpen[b.id] ?? Boolean(lossText && showPrev)
   const [stratSort, setStratSort] = useState('name')
   const summarySorted = useMemo(() => {
     if (stratSort === 'name') return summary
@@ -853,6 +899,19 @@ export default function VerificationPage() {
             Minus-Status {lossText} ✕
           </button>
         ) : null}
+        {lossText ? (
+          <label className="chk" title="Unter jeder Wette die Spiele zeigen, die zu ihrem Minus-Status geführt haben">
+            <input
+              type="checkbox"
+              checked={showPrev}
+              onChange={(e) => {
+                setShowPrev(e.target.checked)
+                setPrevOpen({})
+              }}
+            />
+            Spiele davor zeigen
+          </label>
+        ) : null}
         <label>
           Sortierung{' '}
           <select
@@ -894,7 +953,7 @@ export default function VerificationPage() {
                 {isSL ? 'Pinnacle' : 'Swisslos'}
               </th>
               <th>Strategie</th>
-              <th className="num" title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor diesem Spiel; nach einem Gewinn wieder 0">
+              <th className="num" title="Verlorene Verifikations-Wetten der Strategie in Folge direkt vor diesem Spiel; nach einem Gewinn wieder 0. Zahl anklicken zeigt die Spiele davor">
                 Minus-Status
               </th>
               <th title="Serie der ganzen Strategie (Backtest) direkt vor diesem Spiel — Farbe: Lage gemessen an ihren eigenen Serien">
@@ -914,7 +973,8 @@ export default function VerificationPage() {
                   </td>
                 </tr>
               ) : (
-              <tr key={b.id} className={b.outdated ? 'row-outdated' : undefined}>
+              <Fragment key={b.id}>
+              <tr className={b.outdated ? 'row-outdated' : undefined}>
                 <td>{fmtDate(b.date)}</td>
                 <td>{b.country || '—'}</td>
                 <td>
@@ -956,7 +1016,21 @@ export default function VerificationPage() {
                     </span>
                   ) : null}
                 </td>
-                <td className="num"><LossBadge k={b.loss_status} /></td>
+                <td className="num">
+                  {b.loss_status == null ? (
+                    <LossBadge k={null} />
+                  ) : (
+                    <button
+                      type="button"
+                      className="loss-cell"
+                      aria-expanded={isPrevOpen(b)}
+                      aria-label={`Minus-Status ${b.loss_status}: Spiele davor zeigen`}
+                      onClick={() => setPrevOpen((cur) => ({ ...cur, [b.id]: !isPrevOpen(b) }))}
+                    >
+                      <LossBadge k={b.loss_status} /> <span className="muted">{isPrevOpen(b) ? '▾' : '▸'}</span>
+                    </button>
+                  )}
+                </td>
                 <td>{seriesCell(b)}</td>
                 <td className="num">
                   {b.home_score == null ? '—' : `${b.home_score}:${b.away_score}`}
@@ -989,6 +1063,8 @@ export default function VerificationPage() {
                   {b.profit == null ? '—' : signed(b.profit)}
                 </td>
               </tr>
+              {isPrevOpen(b) && b.loss_status != null ? <PrevGames bet={b} byId={betById} isSL={isSL} /> : null}
+              </Fragment>
               ),
             )}
           </tbody>

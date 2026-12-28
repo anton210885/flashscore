@@ -2325,5 +2325,9 @@ code {
 .loss-badge--3 { background: rgba(248, 81, 73, .2); color: #f85149; }
 .loss-cell { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .loss-cell:hover { text-decoration: underline; }
+.prev-row td { padding: .3rem .75rem .6rem 1.5rem; background: rgba(139, 148, 158, .06); white-space: normal; }
+.prev-head { font-size: .8rem; color: var(--muted); margin-bottom: .2rem; }
+.prev-list { margin: 0; padding-left: 1.4rem; font-size: .85rem; }
+.prev-list li > * { margin-right: .8rem; }
 .loss-table .loss-now { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .loss-table .loss-total td { border-top: 2px solid var(--border); font-weight: 600; }

@@ -151,3 +151,11 @@ def test_minus_status_zaehlt_hoch_und_nach_gewinn_auf_null():
 def test_minus_status_kennt_nur_beendete_spiele():
     done = [(0, -1.0), (0, -1.0), (H, 1.0)]
     assert s.losses_before([0, H, 2 * H, 3 * H, None], done) == [0, 0, 2, 0, None]
+
+
+def test_spiele_die_zum_minus_status_gefuehrt_haben():
+    bets = seq("V G V P V V")
+    t = [b[0] for b in bets] + [9 * 24 * H, None]
+    chains = s.loss_chains(t, [(b[0], b[1]) for b in bets])
+    # Status 0 zeigt den letzten Gewinn, Push (Index 3) zählt nicht mit
+    assert chains == [(0, []), (1, [0]), (0, [1]), (1, [2]), (1, [2]), (2, [2, 4]), (3, [2, 4, 5]), None]

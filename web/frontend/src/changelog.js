@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.19.0',
+    date: '2026-12-28',
+    title: 'Spiele, die zum Minus-Status geführt haben',
+    items: [
+      ['neu', 'Wetten-Liste: unter jeder Wette stehen die verlorenen Spiele davor, die zu ihrem Minus-Status geführt haben'],
+      ['neu', 'Minus-Status in der Liste anklicken klappt die vorherigen Spiele auf und zu'],
+      ['besser', 'Minus-Status oben wählen zeigt in der Liste gleich die gespielten Wetten'],
+    ],
+  },
+  {
     version: '1.18.0',
     date: '2026-12-28',
     title: 'Minus-Status als Filter für die Statistik',

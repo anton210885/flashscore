@@ -613,13 +613,12 @@ def report(
     # Minus-Status: verlorene Verifikations-Wetten in Folge direkt vor dem Spiel (0 = keine)
     for items in by_strategy.values():
         times = [_epoch(b["date"]) for b in items]
-        settled = [
-            (t, 0.0 if b.get("void_reason") is not None else float(b["profit"] or 0))
-            for t, b in zip(times, items)
-            if t is not None and b["settled_at"] is not None
-        ]
-        for b, k in zip(items, series_status_service.losses_before(times, settled)):
-            b["loss_status"] = k
+        done = [(t, b) for t, b in zip(times, items) if t is not None and b["settled_at"] is not None]
+        settled = [(t, 0.0 if b.get("void_reason") is not None else float(b["profit"] or 0)) for t, b in done]
+        for b, chain in zip(items, series_status_service.loss_chains(times, settled)):
+            b["loss_status"] = chain[0] if chain else None
+            # Wetten, die zu diesem Status geführt haben (bei 0 der letzte Gewinn)
+            b["loss_bets"] = [done[i][1]["id"] for i in chain[1]] if chain else []
     names = {sid: items[-1]["strategy_name"] for sid, items in by_strategy.items()}
     for p in presets or []:
         sid = p.get("id")

@@ -42,23 +42,40 @@ def streaks_before(bets: Sequence[Bet], duration: float = GAME_DURATION_SEC) -> 
     return out
 
 
-def losses_before(
+def loss_chains(
     kickoffs: Sequence[Optional[float]],
-    settled: Iterable[Tuple[float, float]],
+    settled: Sequence[Tuple[float, float]],
     duration: float = GAME_DURATION_SEC,
-) -> List[Optional[int]]:
-    """Minus-Status je Anpfiff: Niederlagen in Folge aus den vorher bekannten Ergebnissen.
+) -> List[Optional[Tuple[int, List[int]]]]:
+    """Minus-Status je Anpfiff und die Spiele, die dazu geführt haben (Index in settled, ältestes zuerst).
 
-    0 = letzte Wette gewonnen oder noch keine. settled = (Anpfiff, Profit) der abgerechneten Wetten.
+    Status = Niederlagen in Folge aus den vorher bekannten Ergebnissen. Bei Status 0 ist das Spiel
+    der letzte Gewinn (leer, wenn es noch keinen gab). settled = (Anpfiff, Profit) der abgerechneten Wetten.
     """
     import bisect
 
-    rows = sorted(settled, key=lambda b: b[0])
-    known_at = [t + duration for t, _ in rows]
-    after = [0]
-    for _, profit in rows:
-        after.append(0 if profit > 0 else after[-1] + 1 if profit < 0 else after[-1])
+    order = sorted(range(len(settled)), key=lambda i: settled[i][0])
+    known_at = [settled[i][0] + duration for i in order]
+    after: List[Tuple[int, List[int]]] = [(0, [])]
+    for i in order:
+        n, games = after[-1]
+        profit = settled[i][1]
+        if profit > 0:
+            after.append((0, [i]))
+        elif profit < 0:
+            after.append((n + 1, [*games, i] if n else [i]))
+        else:
+            after.append((n, games))
     return [None if t is None else after[bisect.bisect_right(known_at, t)] for t in kickoffs]
+
+
+def losses_before(
+    kickoffs: Sequence[Optional[float]],
+    settled: Sequence[Tuple[float, float]],
+    duration: float = GAME_DURATION_SEC,
+) -> List[Optional[int]]:
+    """Nur der Minus-Status je Anpfiff, siehe loss_chains."""
+    return [None if c is None else c[0] for c in loss_chains(kickoffs, settled, duration)]
 
 
 def _stats(bets: Iterable[Bet]) -> Dict[str, Any]:
