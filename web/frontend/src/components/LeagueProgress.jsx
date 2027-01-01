@@ -12,15 +12,15 @@ import { api } from '../api'
 
 // Gleiche geprüfte Farben wie im Profit-Verlauf; Farbe bleibt an der Linie bzw. an der Saison
 const COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
-const OVERS = [
+export const OVERS = [
   { key: 'o25', metric: '25', line: 2.5, name: 'Over 2.5', color: COLORS[0] },
   { key: 'o35', metric: '35', line: 3.5, name: 'Over 3.5', color: COLORS[1] },
   { key: 'o45', metric: '45', line: 4.5, name: 'Over 4.5', color: COLORS[2] },
 ]
 
-const pct = (v) =>
+export const pct = (v) =>
   v == null ? '—' : `${v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`
-const day = (d) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '')
+export const day = (d) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '')
 
 /** Je Spiel der Stand bis dahin: Anteil Over 2.5/3.5/4.5 aller Spiele der Saison (ältestes zuerst) */
 function buildPoints(games) {
@@ -36,7 +36,7 @@ function buildPoints(games) {
 }
 
 /** „2025/26“, wenn die Saisons der Liga über den Jahreswechsel gehen, sonst „2025“ */
-function seasonNamer(seasons) {
+export function seasonNamer(seasons) {
   const crossing = seasons.filter((s) => s.games[0].date.slice(0, 4) !== s.games.at(-1).date.slice(0, 4)).length
   const split = crossing * 2 >= seasons.length
   return (year) => (split ? `${year}/${String(year + 1).slice(2)}` : String(year))
@@ -59,7 +59,7 @@ function TipBox({ active, payload, lines, head }) {
   )
 }
 
-function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
+export function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
   return (
     <div className="chart-box">
       <ResponsiveContainer width="100%" height={240}>
@@ -102,31 +102,37 @@ function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
   )
 }
 
-/** Over 2.5/3.5/4.5 einer Liga: Vergleich der Saisons und Verlauf Spiel für Spiel */
-export default function LeagueProgress({ leagueId, phase, metric }) {
-  const [raw, setRaw] = useState(null)
+/** Saisons einer Liga mit beendeten Spielen; seasons = null, solange geladen wird */
+export function useLeagueSeasons(leagueId, phase) {
+  const [seasons, setSeasons] = useState(null)
   const [error, setError] = useState('')
-  const [picked, setPicked] = useState(null) // Saisonjahr oder 'all' = Saisons vergleichen; null = neueste
-  const [over, setOver] = useState(metric)
-
-  useEffect(() => setOver(metric), [metric])
-
   useEffect(() => {
     let cancelled = false
-    setRaw(null)
+    setSeasons(null)
     setError('')
-    setPicked(null)
     api
       .leagueProgress(leagueId, phase)
-      .then((d) => !cancelled && setRaw(d))
+      .then((d) => !cancelled && setSeasons(d.seasons.filter((s) => s.games.length)))
       .catch((e) => !cancelled && setError(e.message))
     return () => {
       cancelled = true
     }
   }, [leagueId, phase])
+  return { seasons, error }
+}
+
+/** Over 2.5/3.5/4.5 einer Liga: Vergleich der Saisons und Verlauf Spiel für Spiel */
+export default function LeagueProgress({ leagueId, phase, metric }) {
+  const { seasons: raw, error } = useLeagueSeasons(leagueId, phase)
+  const [picked, setPicked] = useState(null) // Saisonjahr oder 'all' = Saisons vergleichen; null = neueste
+  const [over, setOver] = useState(metric)
+
+  useEffect(() => setOver(metric), [metric])
+
+  useEffect(() => setPicked(null), [leagueId, phase])
 
   const seasons = useMemo(() => {
-    const list = (raw?.seasons || []).filter((s) => s.games.length)
+    const list = raw || []
     if (!list.length) return []
     const nameOf = seasonNamer(list)
     return list.map((s, i) => {

@@ -6,6 +6,15 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.21.0',
+    date: '2027-01-01',
+    title: 'Ligen: gleicher Zeitraum in vergangenen Saisons',
+    items: [
+      ['neu', 'Liga → Zeitraum: wie die Spiele in den gleichen Wochen der vergangenen Saisons ausgingen (Over 2.5, 3.5, 4.5 und Tore pro Spiel)'],
+      ['neu', 'Wählbar: letzte 30 Tage, nächste 30 Tage, Saisonstart bis heute oder eigener Zeitraum, mit Spieleliste je Saison'],
+    ],
+  },
+  {
     version: '1.20.0',
     date: '2027-01-01',
     title: 'Ligen: Over-Verlauf und Fenster schliessen',

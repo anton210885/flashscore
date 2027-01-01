@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import LeaguePeriod from './LeaguePeriod'
 import LeagueProgress from './LeagueProgress'
 
 function goalsBandClass(band) {
@@ -159,6 +160,14 @@ export default function DetailPanel({ selection, metric, onClose }) {
         <button type="button" className={tab === 'chart' ? 'active' : ''} onClick={() => setTab('chart')}>
           Chart
         </button>
+        <button
+          type="button"
+          className={tab === 'zeitraum' ? 'active' : ''}
+          onClick={() => setTab('zeitraum')}
+          title="Gleicher Zeitraum in den vergangenen Saisons"
+        >
+          Zeitraum
+        </button>
       </div>
 
       {loading && <p className="loading">Lade Spiele…</p>}
@@ -261,6 +270,10 @@ export default function DetailPanel({ selection, metric, onClose }) {
             <p className="sub">Keine offenen Spiele heute</p>
           )}
         </>
+      )}
+
+      {data && tab === 'zeitraum' && (
+        <LeaguePeriod leagueId={selection.source_id || selection.id} phase={selection.phase || 'all'} />
       )}
 
       {data && tab === 'chart' && (
