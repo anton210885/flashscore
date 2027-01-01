@@ -702,6 +702,26 @@ def _finished_games_for_year(
     return out
 
 
+def league_progress(league_id: int, phase: str = "all") -> Dict[str, Any]:
+    """Alle Saisons einer Liga mit ihren beendeten Spielen, Saison und Spiel jeweils ältestes zuerst."""
+    conn = _conn()
+    fields = ("date", "home", "away", "home_score", "away_score")
+    return {
+        "league_id": league_id,
+        "phase": phase,
+        "seasons": [
+            {
+                "year": y,
+                "games": [
+                    {k: g[k] for k in fields}
+                    for g in reversed(_finished_games_for_year(conn, league_id, y, phase=phase))
+                ],
+            }
+            for y in reversed(_available_season_years(conn, league_id))
+        ],
+    }
+
+
 def sync_league_season(league_id: int, year: Optional[int] = None) -> Dict[str, Any]:
     """Fehlende beendete Spiele einer Liga/Saison von der API nachladen."""
     from config import config as cfg

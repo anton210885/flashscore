@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { api } from '../api'
 import LeagueTable from '../components/LeagueTable'
@@ -34,6 +34,7 @@ function LeagueGroupView() {
   const [metric, setMetric] = useState('25')
   const [onlyToday, setOnlyToday] = useState(false)
   const [selected, setSelected] = useState(null)
+  const closeDetail = useCallback(() => setSelected(null), [])
 
   useEffect(() => {
     let cancelled = false
@@ -113,11 +114,11 @@ function LeagueGroupView() {
           years={data?.years || []}
           metric={metric}
           selectedId={selected?.id}
-          onSelect={setSelected}
+          onSelect={(row) => setSelected((cur) => (cur?.id === row.id ? null : row))}
           onlyToday={onlyToday}
         />
       </div>
-      <DetailPanel selection={selected} metric={metric} />
+      <DetailPanel selection={selected} metric={metric} onClose={closeDetail} />
     </div>
   )
 }

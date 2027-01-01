@@ -1,16 +1,7 @@
 import { useEffect, useState } from 'react'
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-  Legend,
-} from 'recharts'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import LeagueProgress from './LeagueProgress'
 
 function goalsBandClass(band) {
   if (band === 'u25') return 'band-u25'
@@ -20,7 +11,7 @@ function goalsBandClass(band) {
   return ''
 }
 
-export default function DetailPanel({ selection, metric }) {
+export default function DetailPanel({ selection, metric, onClose }) {
   const { isAdmin } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -41,6 +32,27 @@ export default function DetailPanel({ selection, metric }) {
     setTab('spiele')
     setSyncMsg('')
   }, [selection?.id, selection?.source_id, selection?.phase])
+
+  // Esc schliesst das Fenster (nicht, während ein Eingabefeld oder Auswahlmenü offen ist)
+  useEffect(() => {
+    if (!selection || !onClose) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName || '')) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selection, onClose])
+
+  // Kopfzeile bleibt beim Scrollen unter der Menüleiste stehen (am Handy ist die Leiste höher)
+  useEffect(() => {
+    const bar = document.querySelector('header')
+    if (!bar || !selection) return undefined
+    const ro = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--header-h', `${Math.round(bar.getBoundingClientRect().height)}px`),
+    )
+    ro.observe(bar)
+    return () => ro.disconnect()
+  }, [selection])
 
   async function loadDetail(y) {
     if (!selection) return
@@ -117,8 +129,6 @@ export default function DetailPanel({ selection, metric }) {
     )
   }
 
-  const key = metric === '35' ? 'over35' : metric === '45' ? 'over45' : 'over25'
-  const label = metric === '35' ? '3.5' : metric === '45' ? '4.5' : '2.5'
   const yearOptions =
     data?.available_years?.length > 0
       ? data.available_years
@@ -126,7 +136,14 @@ export default function DetailPanel({ selection, metric }) {
 
   return (
     <aside className="detail detail-wide">
-      <h2>{selection.name?.trim()}</h2>
+      <div className="detail-head">
+        <h2>{selection.name?.trim()}</h2>
+        {onClose ? (
+          <button type="button" className="nav-btn" onClick={onClose} title="Fenster schliessen (Esc)">
+            ✕ Schliessen
+          </button>
+        ) : null}
+      </div>
       <div className="sub">
         {selection.country} · ID {selection.source_id || selection.id}
         {selection.phase && selection.phase !== 'all' ? ` · ${selection.phase}` : ''}
@@ -247,32 +264,11 @@ export default function DetailPanel({ selection, metric }) {
       )}
 
       {data && tab === 'chart' && (
-        <div className="chart-box">
-          <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={data.series}>
-              <CartesianGrid stroke="#2a3544" strokeDasharray="3 3" />
-              <XAxis dataKey="year" stroke="#8b9bb0" fontSize={12} />
-              <YAxis domain={[0, 100]} stroke="#8b9bb0" fontSize={12} unit="%" />
-              <Tooltip
-                contentStyle={{
-                  background: '#161d27',
-                  border: '1px solid #2a3544',
-                  borderRadius: 8,
-                }}
-              />
-              <Legend />
-              <Line
-                type="monotone"
-                dataKey={key}
-                name={`Over ${label} %`}
-                stroke="#3d9cfd"
-                strokeWidth={2}
-                dot={{ r: 4 }}
-                connectNulls
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        <LeagueProgress
+          leagueId={selection.source_id || selection.id}
+          phase={selection.phase || 'all'}
+          metric={metric}
+        />
       )}
     </aside>
   )

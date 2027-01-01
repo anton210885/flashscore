@@ -117,6 +117,7 @@ export const api = {
     if (year != null && year !== '') params.set('year', String(year))
     return get(`/api/leagues/${id}?${params.toString()}`)
   },
+  leagueProgress: (id, phase = 'all') => get(`/api/leagues/${id}/progress?${new URLSearchParams({ phase })}`),
   leagueSync: (id, year) => {
     const params = new URLSearchParams()
     if (year != null && year !== '') params.set('year', String(year))

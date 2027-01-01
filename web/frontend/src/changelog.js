@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.20.0',
+    date: '2027-01-01',
+    title: 'Ligen: Over-Verlauf und Fenster schliessen',
+    items: [
+      ['neu', 'Liga → Chart: Over 2.5, 3.5 und 4.5 in Prozent pro Saison, als Diagramm und Tabelle'],
+      ['neu', 'Liga → Chart: Verlauf Spiel für Spiel in einer Saison, oder alle Saisons im Vergleich'],
+      ['fix', 'Liga-Fenster lässt sich schliessen: Knopf „Schliessen“, Esc oder nochmals auf die Liga klicken'],
+    ],
+  },
+  {
     version: '1.19.0',
     date: '2026-12-28',
     title: 'Spiele, die zum Minus-Status geführt haben',

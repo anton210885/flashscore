@@ -357,6 +357,15 @@ button.linkish {
   font: inherit;
 }
 
+.detail-wide { overflow: clip; min-width: 0; }
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; position: sticky; top: var(--header-h, 54px); z-index: 3; padding: 0.4rem 0; background: #161d27; }
+.detail-head .nav-btn { flex: none; }
+.league-progress h3 { margin: 0.9rem 0 0.4rem; font-size: 0.95rem; }
+.league-progress .sub { margin-bottom: 0.6rem; }
+.league-progress__table { margin-bottom: 1rem; }
+.league-progress__table tbody tr { cursor: pointer; }
+.league-progress .profit-legend strong { color: var(--text); }
+
 .detail h2 {
   margin: 0 0 0.25rem;
   font-size: 1.05rem;

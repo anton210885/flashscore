@@ -188,6 +188,15 @@ def league_detail(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@app.get("/api/leagues/{league_id}/progress")
+def league_progress(league_id: int, phase: str = Query("all")):
+    """Beendete Spiele je Saison (ältestes zuerst) für den Verlauf Over 2.5/3.5/4.5."""
+    try:
+        return svc.league_progress(league_id, phase=phase)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
 @app.post("/api/leagues/{league_id}/sync")
 def league_sync(
     league_id: int,
