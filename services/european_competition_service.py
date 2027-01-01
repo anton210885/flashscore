@@ -199,7 +199,7 @@ def fetch_finished_games(
           AND season_year = ?
           AND home_ft_result IS NOT NULL
           AND away_ft_result IS NOT NULL
-        ORDER BY date DESC
+        ORDER BY date DESC, id DESC
         """,
         (int(league_id), int(year)),
     )

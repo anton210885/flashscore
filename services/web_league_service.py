@@ -215,6 +215,16 @@ def streak_summary(seasons: Sequence[Sequence[float]]) -> Dict[str, Any]:
     return out
 
 
+def current_over_streak(totals: Sequence[float], line: float) -> int:
+    """Aktuelle Over-Serie ab dem neuesten Spiel (totals neueste zuerst); 0, wenn das letzte Spiel Under war."""
+    n = 0
+    for t in totals:
+        if t <= line:
+            break
+        n += 1
+    return n
+
+
 def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
     # Nur wirklich beendete Spiele (kein Live 0:0) — neueste zuerst
     games = conn.execute(
@@ -273,6 +283,7 @@ def league_year_stats(conn, league_id: int, year: int) -> Dict[str, Any]:
             f"last10_over{key}": _pct(sum(1 for t in last10 if t > line), len(last10)) if last10 else "0.0%",
             f"last20_over{key}": _pct(sum(1 for t in last20 if t > line), len(last20)) if last20 else "0.0%",
             f"streak{key}": streak,
+            f"over_streak{key}": current_over_streak(totals, line),
         }
 
     out: Dict[str, Any] = {
@@ -368,6 +379,9 @@ def enrich_league(
                 "streak25",
                 "streak35",
                 "streak45",
+                "over_streak25",
+                "over_streak35",
+                "over_streak45",
             ):
                 row[f"{key}_{y}"] = st.get(key, "0.0%" if "streak" not in key else 0)
             if y != CURRENT_YEAR:
@@ -521,9 +535,12 @@ def european_overview() -> Dict[str, Any]:
             }
             hist_25: List[float] = []
             seasons: List[List[float]] = []
+            cur_totals: List[float] = []
             for y in years:
                 st = stats_for_league_year(conn, lid, int(y), phase_key)
                 seasons.append(st.pop("_totals", []))
+                if str(y) == CURRENT_YEAR:
+                    cur_totals = seasons[-1]
                 row[f"games_{y}"] = st.get("n", 0)
                 for k in ("over25", "over35", "over45", "over55",
                           "last10_over25", "last10_over35", "last10_over45", "last10_over55",
@@ -535,6 +552,9 @@ def european_overview() -> Dict[str, Any]:
                     if p is not None:
                         hist_25.append(p)
             row.update(streak_summary(seasons))
+            for line in (2.5, 3.5, 4.5):
+                key = str(line).replace(".", "")
+                row[f"over_streak{key}_2026"] = current_over_streak(cur_totals, line)
             if hist_25:
                 avg = sum(hist_25) / len(hist_25)
                 row["avg_over25"] = f"{avg:.1f}%"
@@ -642,12 +662,11 @@ def _finished_games_for_year(
                 continue
         hg = g.get("home_ft_result")
         ag = g.get("away_ft_result")
-        total = g.get("total_goals")
-        if total is None and hg is not None and ag is not None:
-            try:
-                total = int(hg) + int(ag)
-            except (TypeError, ValueError):
-                total = None
+        # Ergebnis nach 90 Minuten, wie bei Over-Wetten; total_goals enthält auch Tore der Verlängerung
+        try:
+            total = int(hg) + int(ag)
+        except (TypeError, ValueError):
+            total = g.get("total_goals")
         out.append(
             {
                 "id": g.get("id"),
@@ -673,6 +692,20 @@ def _finished_games_for_year(
                 "season_year": g.get("season_year"),
             }
         )
+
+    # Serie bis zu diesem Spiel, zeitlich gezählt: +3 = drittes Over in Folge, -2 = zweites Under in Folge
+    run = {2.5: 0, 3.5: 0, 4.5: 0}
+    for g in reversed(out):
+        total = g.get("total_goals")
+        for line, n in run.items():
+            if total is None:
+                n = 0
+            elif float(total) > line:
+                n = max(n, 0) + 1
+            else:
+                n = min(n, 0) - 1
+            run[line] = n
+            g[f"run{str(line).replace('.', '')}"] = n
 
     # Under-Streaks „in Folge“ vom Neuesten (wie Tkinter): 1,2,3… / 0 bei Over
     s25 = s35 = s45 = 0

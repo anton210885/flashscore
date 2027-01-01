@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import LeaguePeriod from './LeaguePeriod'
 import LeagueProgress from './LeagueProgress'
+import LeagueStreaks from './LeagueStreaks'
 
 function goalsBandClass(band) {
   if (band === 'u25') return 'band-u25'
@@ -10,6 +11,17 @@ function goalsBandClass(band) {
   if (band === 'o35') return 'band-o35'
   if (band === 'o45') return 'band-o45'
   return ''
+}
+
+/** Serie bis zu diesem Spiel: ▲3 = drittes Over in Folge, ▼2 = zweites Under in Folge */
+function RunCell({ n, line }) {
+  if (!n) return <td className="num muted">–</td>
+  const k = Math.abs(n)
+  return (
+    <td className={`num ${n > 0 ? 'diff-pos' : 'muted'}`} title={`${k}. Spiel in Folge ${n > 0 ? 'Over' : 'Under'} ${line}`}>
+      {n > 0 ? '▲' : '▼'}{k}
+    </td>
+  )
 }
 
 export default function DetailPanel({ selection, metric, onClose }) {
@@ -168,6 +180,14 @@ export default function DetailPanel({ selection, metric, onClose }) {
         >
           Zeitraum
         </button>
+        <button
+          type="button"
+          className={tab === 'serien' ? 'active' : ''}
+          onClick={() => setTab('serien')}
+          title="Spiele in Folge über oder unter 2.5, 3.5 und 4.5 Toren"
+        >
+          Serien
+        </button>
       </div>
 
       {loading && <p className="loading">Lade Spiele…</p>}
@@ -214,9 +234,11 @@ export default function DetailPanel({ selection, metric, onClose }) {
                     <th>Heim</th>
                     <th>Gast</th>
                     <th>Erg.</th>
-                    <th>S2.5</th>
-                    <th>S3.5</th>
-                    <th>S4.5</th>
+                    {['2.5', '3.5', '4.5'].map((l) => (
+                      <th key={l} className="num" title={`Serie bis zu diesem Spiel: ▲ = Over ${l} in Folge, ▼ = Under ${l} in Folge`}>
+                        Serie {l}
+                      </th>
+                    ))}
                     <th>Runde</th>
                   </tr>
                 </thead>
@@ -229,9 +251,9 @@ export default function DetailPanel({ selection, metric, onClose }) {
                       <td className="mono num">
                         {g.home_score ?? '–'}:{g.away_score ?? '–'}
                       </td>
-                      <td className="num">{g.streak25 ?? 0}</td>
-                      <td className="num">{g.streak35 ?? 0}</td>
-                      <td className="num">{g.streak45 ?? 0}</td>
+                      <RunCell n={g.run25} line="2.5" />
+                      <RunCell n={g.run35} line="3.5" />
+                      <RunCell n={g.run45} line="4.5" />
                       <td className="muted">{g.round || '–'}</td>
                     </tr>
                   ))}
@@ -274,6 +296,10 @@ export default function DetailPanel({ selection, metric, onClose }) {
 
       {data && tab === 'zeitraum' && (
         <LeaguePeriod leagueId={selection.source_id || selection.id} phase={selection.phase || 'all'} />
+      )}
+
+      {data && tab === 'serien' && (
+        <LeagueStreaks leagueId={selection.source_id || selection.id} phase={selection.phase || 'all'} />
       )}
 
       {data && tab === 'chart' && (

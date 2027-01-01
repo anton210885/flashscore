@@ -6,6 +6,17 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.22.0',
+    date: '2027-01-01',
+    title: 'Ligen: Over-Serien',
+    items: [
+      ['neu', 'Ligen-Tabelle: aktuelle Over-Serie mit längster und Median-Serie, für 2.5, 3.5 und 4.5'],
+      ['neu', 'Liga → Serien: wie viele Spiele in Folge Over oder Under endeten und wie oft jede Länge vorkam'],
+      ['fix', 'Liga → Spiele: bei Verlängerung zählt für Over/Under nur noch das Ergebnis nach 90 Minuten'],
+      ['besser', 'Liga → Spiele: bei jedem Spiel steht, das wievielte Over (▲) oder Under (▼) in Folge es war'],
+    ],
+  },
+  {
     version: '1.21.0',
     date: '2027-01-01',
     title: 'Ligen: gleicher Zeitraum in vergangenen Saisons',

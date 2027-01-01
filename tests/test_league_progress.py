@@ -32,3 +32,9 @@ def test_saisons_und_spiele_aeltestes_zuerst(monkeypatch):
     r = svc.league_progress(9999)
     assert [s["year"] for s in r["seasons"]] == [2024, 2025]
     assert [(g["date"], g["home_score"]) for g in r["seasons"][1]["games"]] == [("2025-08-01", 0), ("2025-08-02", 2)]
+
+
+def test_aktuelle_over_serie_ab_neuestem_spiel():
+    # neueste zuerst: 3, 4, 5 Tore, davor ein Spiel mit 2
+    assert [svc.current_over_streak([3, 4, 5, 2, 6], x) for x in (2.5, 3.5, 4.5)] == [3, 0, 0]
+    assert svc.current_over_streak([], 2.5) == 0

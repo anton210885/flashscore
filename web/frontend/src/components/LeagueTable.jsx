@@ -16,6 +16,13 @@ function streakCell(v) {
   return <span className={cls}>{n}</span>
 }
 
+/** Aktuelle Over-Serie: ab 3 Spielen in Folge grün */
+function overStreakCell(v) {
+  const n = Number(v) || 0
+  if (!n) return <span className="badge empty">0</span>
+  return <span className={n >= 3 ? 'diff-pos' : ''}>{n}</span>
+}
+
 /** Längste bzw. Median-Serie; rot, wenn die aktuelle Under-Serie sie erreicht */
 function streakRefCell(v, current, title) {
   if (v == null) return <span className="badge empty">—</span>
@@ -103,6 +110,7 @@ export default function LeagueTable({
 
   const prefix = metric === '35' ? 'over35' : metric === '45' ? 'over45' : 'over25'
   const streakKey = metric === '35' ? 'streak35_2026' : metric === '45' ? 'streak45_2026' : 'streak25_2026'
+  const overStreakKey = `over_streak${metric === '35' ? '35' : metric === '45' ? '45' : '25'}_2026`
   const avgKey = metric === '35' ? 'avg_over35' : metric === '45' ? 'avg_over45' : 'avg_over25'
   const diffKey = metric === '35' ? 'diff_over35' : metric === '45' ? 'diff_over45' : 'diff_over25'
   const m = metric === '35' ? '35' : metric === '45' ? '45' : '25'
@@ -183,20 +191,41 @@ export default function LeagueTable({
               <th onClick={() => toggleSort('name')}>Liga</th>
               <th className="num" onClick={() => toggleSort('today')}>Heute</th>
               <th className="num" onClick={() => toggleSort('games_2026')}>Spiele</th>
-              <th className="num" onClick={() => toggleSort(streakKey)} title="Aktuelle Under-Serie (Spiele in Folge unter der Linie)">Streak</th>
+              <th className="num" onClick={() => toggleSort(streakKey)} title="Aktuelle Under-Serie (Spiele in Folge unter der Linie)">Under-Serie</th>
               <th
                 className="num"
                 onClick={() => toggleSort(`max_under_streak${m}`)}
                 title="Längste Under-Serie über alle angezeigten Saisons. Rot = aktuelle Serie hat sie erreicht."
               >
-                Max
+                U-Max
               </th>
               <th
                 className="num"
                 onClick={() => toggleSort(`med_under_streak${m}`)}
                 title="Median der Under-Serien (nur Serien ab 2 Spielen) über alle angezeigten Saisons. Rot = aktuelle Serie ist mindestens so lang."
               >
-                Median
+                U-Median
+              </th>
+              <th
+                className="num"
+                onClick={() => toggleSort(overStreakKey)}
+                title="Aktuelle Over-Serie (Spiele in Folge über der Linie)"
+              >
+                Over-Serie
+              </th>
+              <th
+                className="num"
+                onClick={() => toggleSort(`max_over_streak${m}`)}
+                title="Längste Over-Serie über alle angezeigten Saisons. Rot = aktuelle Serie hat sie erreicht."
+              >
+                O-Max
+              </th>
+              <th
+                className="num"
+                onClick={() => toggleSort(`med_over_streak${m}`)}
+                title="Median der Over-Serien (nur Serien ab 2 Spielen) über alle angezeigten Saisons. Rot = aktuelle Serie ist mindestens so lang."
+              >
+                O-Median
               </th>
               {yearsRev.map((y) => (
                 <th key={y} className="num" onClick={() => toggleSort(`${prefix}_${y}`)}>
@@ -265,6 +294,9 @@ export default function LeagueTable({
                       `Median Over-Serie: ${row[`med_over_streak${m}`] ?? '—'}`,
                     )}
                   </td>
+                  <td className="num">{overStreakCell(row[overStreakKey])}</td>
+                  <td className="num">{streakRefCell(row[`max_over_streak${m}`], row[overStreakKey])}</td>
+                  <td className="num">{streakRefCell(row[`med_over_streak${m}`], row[overStreakKey])}</td>
                   {yearsRev.map((y) => (
                     <td key={y} className="num">
                       {row[`${prefix}_${y}`] ?? '0.0%'}
