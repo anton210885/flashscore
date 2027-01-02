@@ -482,6 +482,9 @@ def _live_info(conn: sqlite3.Connection, bet: Dict[str, Any]) -> Optional[Dict[s
             code = None
         if "postpon" in str(status_name or "").lower():
             return {"phase": "postponed", "label": "verschoben"}
+        # Findet nicht (mehr) statt: wartet auf Nachholtermin oder Storno, ist also kein kommendes Spiel
+        if any(w in str(status_name or "").lower() for w in ("abandon", "cancel")):
+            return {"phase": "postponed", "label": _void_reason(status_name)}
         # Statuscode allein ist unzuverlässig (Code 2 kommt auch als „Not Started“)
         if _not_started(bet.get("date")) or "not started" in str(status_name or "").lower():
             return {"phase": "scheduled", "label": status_name or None}

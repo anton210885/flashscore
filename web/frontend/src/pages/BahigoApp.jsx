@@ -6,7 +6,7 @@ import Changelog from '../components/Changelog'
 import { APP_VERSION } from '../changelog'
 import { fmtKickoff, notStarted, num, pinnacleOdds, readSetting, signed, stats, writeSetting } from '../betAdvice'
 
-/** Handy-App für Bahigo: Tipps von Strategien mit positiver Bilanz, Tippen öffnet die Bahigo-Suche,
+/** Handy-App für Bahigo: Tipps von Strategien mit positiver Bilanz oder Telegram-Glocke, Tippen öffnet die Bahigo-Suche,
  * „Gesetzt“ markiert die Wette. Gesetzt wird bei Bahigo selbst; hier nur markieren. Läuft unter /bh. */
 
 const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '')
@@ -115,6 +115,29 @@ function LastGames({ rows, open = false }) {
   )
 }
 
+/** Kommende Spiele einer Strategie, nächstes zuerst; Antippen öffnet die Bahigo-Suche */
+function NextGames({ rows }) {
+  if (!rows?.length) return <p className="muted bh-next-none">Zurzeit keine kommenden Spiele</p>
+  return (
+    <details className="bh-last-games" open>
+      <summary>Kommende Spiele ({rows.length})</summary>
+      {rows.map((b) => (
+        <a key={b.id} className="bh-lg-row bh-next-row" href={b.bahigo_url || undefined} target="_blank" rel="noopener noreferrer">
+          <span className="muted">{dayTime(b.date)}</span>
+          <span className="bh-lg-teams">
+            {b.placed ? '✅ ' : ''}
+            {b.home} – {b.away}
+            <small className="muted"> {b.country} {b.league || ''}</small>
+          </span>
+          <span>
+            <small className="muted">{b.market}</small> <b>{num(pinnacleOdds(b))}</b>
+          </span>
+        </a>
+      ))}
+    </details>
+  )
+}
+
 function StatusResult({ o }) {
   if (!o) return null
   return (
@@ -181,13 +204,17 @@ function PlaceForm({ bet, defaultStake, onSaved, onCancel }) {
   )
 }
 
+const postponedText = (b) => b.live?.label || 'verschoben'
+const isPostponed = (b) => b.settled_at == null && b.live?.phase === 'postponed'
+
 function playedState(b) {
+  if (isPostponed(b)) return 'postponed'
   if (b.settled_at != null) return b.void_reason ? 'void' : b.won === 1 ? 'won' : 'lost'
   if (!notStarted(b)) return 'live'
   return null
 }
 
-function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reload }) {
+function TipCard({ b, strat, bell, lastGames, defaultStake, editing, setEditing, reload }) {
   const { isAdmin } = useAuth()
   const open = () => b.bahigo_url && window.open(b.bahigo_url, '_blank', 'noopener')
   const ps = playedState(b)
@@ -213,6 +240,7 @@ function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reloa
         </div>
         <div className="sl-row">
           <span className="muted">
+            {bell ? '🔔 ' : ''}
             {b.strategy_name}
             {strat ? <span className={tone(strat.profit)}> · {signed(strat.profit)} E</span> : null}
           </span>
@@ -234,7 +262,7 @@ function TipCard({ b, strat, lastGames, defaultStake, editing, setEditing, reloa
       ) : null}
       {ps ? (
         <div className={`bh-result bh-result--${ps}`}>
-          {ps === 'won' ? '✅ Gewonnen' : ps === 'lost' ? '❌ Verloren' : ps === 'void' ? '⚪ Storniert' : '⚽ Läuft'}
+          {ps === 'won' ? '✅ Gewonnen' : ps === 'lost' ? '❌ Verloren' : ps === 'void' ? '⚪ Storniert' : ps === 'postponed' ? `⏸ Spiel ${postponedText(b)}, wartet auf neuen Termin` : '⚽ Läuft'}
           {b.home_score != null ? ` ${b.home_score}:${b.away_score}` : b.live?.home != null ? ` ${b.live.home}:${b.live.away}` : ''}
           {ps === 'won' || ps === 'lost' ? ` · ${signed(b.profit)} E` : ''}
           {b.placed ? (
@@ -304,8 +332,19 @@ export default function BahigoApp() {
   useEffect(() => writeSetting('bhBasis', basis), [basis])
   useEffect(() => writeSetting('bhShow', show), [show])
 
+  // Strategien mit Telegram-Glocke: ihre Spiele kommen als Nachricht, also hier auch zeigen
+  const [bells, setBells] = useState(() => new Set(readSetting('bhBells', [])))
+
   const load = useCallback(() => {
     setLoading(true)
+    api
+      .notify()
+      .then((n) => {
+        const ids = n.linked ? n.strategies : []
+        setBells(new Set(ids))
+        writeSetting('bhBells', ids)
+      })
+      .catch(() => {}) // letzte bekannte Auswahl behalten
     api
       .verification()
       .then((d) => {
@@ -345,7 +384,7 @@ export default function BahigoApp() {
         .sort((a, c) => (c.profit ?? -1e9) - (a.profit ?? -1e9)),
     [data],
   )
-  // Automatisch: Strategien im Plus; ⭐/✕ im Tab Strategien übersteuert das pro Strategie
+  // Automatisch: Strategien im Plus und alle mit Telegram-Glocke; ⭐/✕ im Tab Strategien übersteuert das pro Strategie
   const [pick, setPick] = useState(() => readSetting('bhPick', {}))
   useEffect(() => writeSetting('bhPick', pick), [pick])
   const autoPlus = useMemo(() => {
@@ -355,8 +394,8 @@ export default function BahigoApp() {
         : basis === 'verif'
           ? s.vProfit > 0
           : s.profit > 0 && s.vProfit > 0
-    return new Set(strategies.filter(ok).map((s) => s.id))
-  }, [strategies, basis])
+    return new Set(strategies.filter((s) => ok(s) || bells.has(s.id)).map((s) => s.id))
+  }, [strategies, basis, bells])
   const positive = useMemo(
     () => new Set(strategies.filter((s) => pick[s.id] ?? autoPlus.has(s.id)).map((s) => s.id)),
     [strategies, pick, autoPlus],
@@ -374,6 +413,12 @@ export default function BahigoApp() {
     const g = {}
     for (const b of data?.bets || []) if (b.settled_at != null) (g[b.strategy_id] ||= []).push(b)
     for (const k of Object.keys(g)) g[k] = g[k].sort((a, c) => String(c.date).localeCompare(String(a.date))).slice(0, 10)
+    return g
+  }, [data])
+  const nextByStrategy = useMemo(() => {
+    const g = {}
+    for (const b of data?.bets || []) if (notStarted(b)) (g[b.strategy_id] ||= []).push(b)
+    for (const rows of Object.values(g)) rows.sort((a, c) => new Date(a.date) - new Date(c.date))
     return g
   }, [data])
   // Ergebnis je Strategie nur für Spiele mit gewähltem Serien-Status (vor dem Spiel)
@@ -432,9 +477,15 @@ export default function BahigoApp() {
   const played = useMemo(() => {
     const since = new Date(Date.now() - 3 * 86400000).toISOString()
     return (data?.bets || [])
-      .filter((b) => positive.has(b.strategy_id) && !notStarted(b) && String(b.date) >= since.slice(0, 10))
+      .filter((b) => positive.has(b.strategy_id) && !notStarted(b) && !isPostponed(b) && String(b.date) >= since.slice(0, 10))
       .sort((a, c) => String(c.date).localeCompare(String(a.date)))
   }, [data, positive])
+  const postponed = useMemo(
+    () => (data?.bets || []).filter((b) => positive.has(b.strategy_id) && isPostponed(b) && !b.placed),
+    [data, positive],
+  )
+  // Glocke an, aber hier von Hand ausgeschaltet: diese Spiele kommen nur in Telegram
+  const hiddenBells = strategies.filter((s) => bells.has(s.id) && !positive.has(s.id))
   const openCount = allTips.filter((b) => !b.placed && notStarted(b)).length
   const placedCount = allTips.filter((b) => b.placed).length
   const playedWon = played.filter((b) => b.won === 1 && !b.void_reason).length
@@ -443,7 +494,7 @@ export default function BahigoApp() {
     show === 'played'
       ? played
       : show === 'all'
-        ? [...allTips, ...played.filter((b) => !allTips.some((t) => t.id === b.id))]
+        ? [...allTips, ...postponed, ...played.filter((b) => !allTips.some((t) => t.id === b.id))]
         : allTips.filter((b) => (show === 'open' ? !b.placed && notStarted(b) : b.placed))
 
   const placed = useMemo(
@@ -485,6 +536,7 @@ export default function BahigoApp() {
             <div className="sl-toolbar bh-toolbar">
               <span>
                 ⭐ {positive.size} Strategien
+                {bells.size ? <span className="muted"> · 🔔 {bells.size} Telegram</span> : null}
               </span>
               <label>
                 Plus im{' '}
@@ -515,13 +567,19 @@ export default function BahigoApp() {
               {show === 'played'
                 ? 'Spiele der letzten 3 Tage: grün gewonnen, rot verloren.'
                 : 'Karte antippen → Bahigo-Suche öffnet sich.'}{' '}
-              Strategien wählst du unter ∑ Strategien (⭐).
+              Strategien wählst du unter ∑ Strategien (⭐). 🔔 = kommt auch in Telegram.
             </p>
+            {hiddenBells.length ? (
+              <p className="muted bh-hint">
+                Nur in Telegram, hier ausgeschaltet: {hiddenBells.map((s) => s.name).join(', ')}
+              </p>
+            ) : null}
             {tips.map((b) => (
               <TipCard
                 key={b.id}
                 b={b}
                 strat={stratById[b.strategy_id]}
+                bell={bells.has(b.strategy_id)}
                 lastGames={lastByStrategy[b.strategy_id]}
                 defaultStake={defaultStake}
                 editing={editing}
@@ -573,7 +631,7 @@ export default function BahigoApp() {
                 <div className="sl-card-top">
                   <span className="sl-time">{dayTime(b.date)}</span>
                   <span className={`bh-status ${b.status === 'gewonnen' ? 'pos' : b.status === 'verloren' ? 'neg' : 'muted'}`}>
-                    {b.status === 'gewonnen' ? '✅ gewonnen' : b.status === 'verloren' ? '❌ verloren' : playedState(b) === 'live' ? '⚽ läuft' : b.status}
+                    {b.status === 'gewonnen' ? '✅ gewonnen' : b.status === 'verloren' ? '❌ verloren' : playedState(b) === 'live' ? '⚽ läuft' : playedState(b) === 'postponed' ? `⏸ ${postponedText(b)}` : b.status}
                     {b.home_score != null ? ` ${b.home_score}:${b.away_score}` : ''}
                   </span>
                 </div>
@@ -650,7 +708,7 @@ export default function BahigoApp() {
                     onClick={() => togglePick(s.id)}
                     title="In den Tipps anzeigen an/aus"
                   >
-                    {positive.has(s.id) ? '⭐' : '☆'} <b>{s.name}</b>
+                    {positive.has(s.id) ? '⭐' : '☆'} {bells.has(s.id) ? '🔔 ' : ''}<b>{s.name}</b>
                     {s.id in pick ? <small> (eigene Wahl)</small> : null}
                   </button>
                   <b className={tone(s.profit)}>{signed(s.profit)} E</b>
@@ -664,6 +722,7 @@ export default function BahigoApp() {
                   </span>
                 </div>
                 {stSel.length ? <StatusResult o={byStatus[s.id]} /> : null}
+                <NextGames rows={nextByStrategy[s.id]} />
                 <Spark pts={s.bt.curve} />
                 <StreakStats bt={s.bt} />
                 <LastGames rows={lastByStrategy[s.id]} />
@@ -671,7 +730,7 @@ export default function BahigoApp() {
             ))}
             <p className="muted sl-empty">
               ⭐ = erscheint bei Tipps. Automatisch alle im Plus ({basis === 'backtest' ? 'Backtest' : basis === 'verif' ? 'Verifikation' : 'beides'}
-              ); Stern antippen schaltet eine Strategie selbst ein oder aus.
+              ) und alle mit Telegram-Glocke 🔔; Stern antippen schaltet eine Strategie selbst ein oder aus.
               {Object.keys(pick).length ? (
                 <>
                   {' '}

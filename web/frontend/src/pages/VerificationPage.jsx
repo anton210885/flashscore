@@ -85,7 +85,7 @@ const medianCell = (m, n) => (m == null ? '—' : `${num(m, 1)} (${n})`)
 function liveText(b) {
   const l = b.live
   if (!l || l.phase === 'scheduled') return 'offen'
-  if (l.phase === 'postponed') return 'verschoben · wartet auf neuen Termin'
+  if (l.phase === 'postponed') return `${l.label || 'verschoben'} · wartet auf neuen Termin`
   if (l.phase === 'stale') {
     const s = l.home != null ? ` (zuletzt ${l.minute != null ? `${l.minute}' ` : ''}${l.home}:${l.away})` : ''
     return `kein Endstand von der Datenquelle${s}`

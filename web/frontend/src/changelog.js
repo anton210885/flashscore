@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.23.0',
+    date: '2027-01-02',
+    title: 'Bahigo-App: kommende Spiele je Strategie, alle Telegram-Spiele',
+    items: [
+      ['neu', 'Bahigo-App → Strategien: unter jeder Strategie stehen ihre kommenden Spiele, Antippen öffnet die Bahigo-Suche'],
+      ['fix', 'Bahigo-App: Spiele von Strategien mit Telegram-Glocke 🔔 fehlten, wenn die Strategie im Minus war. Jetzt sind alle da'],
+      ['fix', 'Bahigo-App: verschobene und abgebrochene Spiele stehen unter „Alle“ und nicht mehr als offen oder laufend'],
+    ],
+  },
+  {
     version: '1.22.0',
     date: '2027-01-01',
     title: 'Ligen: Over-Serien',
