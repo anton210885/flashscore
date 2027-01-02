@@ -197,6 +197,20 @@ def league_progress(league_id: int, phase: str = Query("all")):
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@app.get("/api/leagues/{league_id}/xg")
+def league_xg(
+    league_id: int,
+    phase: str = Query("all"),
+    year: Optional[int] = Query(None),
+    source: str = Query("real", pattern="^(real|alt)$"),
+):
+    """xG/xGA beider Teams vor jedem Spiel (Durchschnitt und Median); alt = calculatedXg des Anbieters."""
+    try:
+        return svc.league_xg(league_id, phase=phase, year=year, source=source)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
 @app.post("/api/leagues/{league_id}/sync")
 def league_sync(
     league_id: int,

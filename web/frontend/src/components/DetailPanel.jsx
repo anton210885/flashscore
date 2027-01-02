@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import LeaguePeriod from './LeaguePeriod'
 import LeagueProgress from './LeagueProgress'
 import LeagueStreaks from './LeagueStreaks'
+import LeagueXg from './LeagueXg'
 
 function goalsBandClass(band) {
   if (band === 'u25') return 'band-u25'
@@ -188,6 +189,14 @@ export default function DetailPanel({ selection, metric, onClose }) {
         >
           Serien
         </button>
+        <button
+          type="button"
+          className={tab === 'xg' ? 'active' : ''}
+          onClick={() => setTab('xg')}
+          title="xG und xGA beider Teams vor jedem Spiel"
+        >
+          xG / xGA
+        </button>
       </div>
 
       {loading && <p className="loading">Lade Spiele…</p>}
@@ -300,6 +309,10 @@ export default function DetailPanel({ selection, metric, onClose }) {
 
       {data && tab === 'serien' && (
         <LeagueStreaks leagueId={selection.source_id || selection.id} phase={selection.phase || 'all'} />
+      )}
+
+      {data && tab === 'xg' && (
+        <LeagueXg leagueId={selection.source_id || selection.id} phase={selection.phase || 'all'} />
       )}
 
       {data && tab === 'chart' && (

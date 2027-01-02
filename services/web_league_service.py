@@ -755,6 +755,16 @@ def league_progress(league_id: int, phase: str = "all") -> Dict[str, Any]:
     }
 
 
+def league_xg(league_id: int, phase: str = "all", year: Optional[int] = None, source: str = "real") -> Dict[str, Any]:
+    from services import real_xg_service
+
+    conn = _conn()
+    try:
+        return real_xg_service.league_xg(conn, league_id, year=year, phase=phase, source=source)
+    finally:
+        conn.close()
+
+
 def sync_league_season(league_id: int, year: Optional[int] = None) -> Dict[str, Any]:
     """Fehlende beendete Spiele einer Liga/Saison von der API nachladen."""
     from config import config as cfg

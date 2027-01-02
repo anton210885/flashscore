@@ -365,6 +365,11 @@ button.linkish {
 .league-progress__table { margin-bottom: 1rem; }
 .league-progress__table tbody tr { cursor: pointer; }
 .league-streaks__table { margin-bottom: 1rem; }
+.league-xg .detail-tabs { margin-bottom: 0.4rem; }
+.league-xg__table { margin-bottom: 1rem; }
+.league-xg__table td { white-space: nowrap; }
+.league-xg__table .linkish { color: inherit; text-decoration: none; text-align: left; }
+.league-xg__table .linkish:hover, .league-xg__table .linkish.is-picked { color: #3d9cfd; text-decoration: underline; }
 .league-progress__sum td { border-top: 2px solid var(--border); font-weight: 600; cursor: default; }
 .league-progress .profit-legend strong { color: var(--text); }
 

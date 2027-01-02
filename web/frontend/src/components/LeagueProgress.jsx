@@ -42,7 +42,7 @@ export function seasonNamer(seasons) {
   return (year) => (split ? `${year}/${String(year + 1).slice(2)}` : String(year))
 }
 
-function TipBox({ active, payload, lines, head }) {
+function TipBox({ active, payload, lines, head, fmt }) {
   if (!active || !payload?.length) return null
   const row = payload[0].payload
   return (
@@ -52,14 +52,16 @@ function TipBox({ active, payload, lines, head }) {
         <div key={l.key} className="profit-tooltip__row">
           <span className="profit-swatch" style={{ background: l.color }} />
           <span className="profit-tooltip__name">{l.name}</span>
-          <strong>{pct(row[l.key])}</strong>
+          <strong>{fmt(row[l.key])}</strong>
         </div>
       ))}
     </div>
   )
 }
 
-export function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
+const PERCENT_AXIS = { domain: [0, 100], ticks: [0, 25, 50, 75, 100], unit: '%', width: 48 }
+
+export function PercentChart({ data, x, lines, head, dots = false, xLabel, fmt = pct, yAxis = PERCENT_AXIS }) {
   return (
     <div className="chart-box">
       <ResponsiveContainer width="100%" height={240}>
@@ -72,8 +74,8 @@ export function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
             minTickGap={24}
             label={xLabel ? { value: xLabel, position: 'insideBottom', offset: -8, fill: '#8b9bb0', fontSize: 12 } : undefined}
           />
-          <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} stroke="#8b9bb0" fontSize={12} unit="%" width={48} />
-          <Tooltip content={<TipBox lines={lines} head={head} />} cursor={{ stroke: '#8b9bb0', strokeDasharray: '3 3' }} />
+          <YAxis stroke="#8b9bb0" fontSize={12} {...yAxis} />
+          <Tooltip content={<TipBox lines={lines} head={head} fmt={fmt} />} cursor={{ stroke: '#8b9bb0', strokeDasharray: '3 3' }} />
           {lines.map((l) => (
             <Line
               key={l.key}
@@ -94,7 +96,7 @@ export function PercentChart({ data, x, lines, head, dots = false, xLabel }) {
           <span key={l.key}>
             <span className="profit-swatch" style={{ background: l.color }} />
             {l.name}
-            {l.last != null ? <strong>{pct(l.last)}</strong> : null}
+            {l.last != null ? <strong>{fmt(l.last)}</strong> : null}
           </span>
         ))}
       </div>

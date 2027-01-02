@@ -118,6 +118,11 @@ export const api = {
     return get(`/api/leagues/${id}?${params.toString()}`)
   },
   leagueProgress: (id, phase = 'all') => get(`/api/leagues/${id}/progress?${new URLSearchParams({ phase })}`),
+  leagueXg: (id, { phase = 'all', year, source = 'real' } = {}) => {
+    const params = new URLSearchParams({ phase, source })
+    if (year != null) params.set('year', String(year))
+    return get(`/api/leagues/${id}/xg?${params}`)
+  },
   leagueSync: (id, year) => {
     const params = new URLSearchParams()
     if (year != null && year !== '') params.set('year', String(year))

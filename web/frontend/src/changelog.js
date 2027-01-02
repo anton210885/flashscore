@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.24.0',
+    date: '2027-01-02',
+    title: 'Ligen: echtes xG und xGA vor jedem Spiel',
+    items: [
+      ['neu', 'Liga → xG / xGA: Stand beider Teams vor jedem Spiel, auch in vergangenen Saisons, als Median und Durchschnitt, mit Prognose und Verlauf pro Team'],
+      ['neu', 'Echtes xG (aus Torchancen) neben dem alten xG, umschaltbar. Strategien rechnen vorerst weiter mit dem alten Wert'],
+      ['neu', 'Fehlendes echtes xG für Spiele ab 2023 wird nachts nachgeladen'],
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2027-01-02',
     title: 'Bahigo-App: kommende Spiele je Strategie, alle Telegram-Spiele',

@@ -10,6 +10,7 @@ Jobs mit eigenen Intervallen in einem Prozess:
 5. catchup – fehlende Spiele der laufenden Saison pro Liga
 6. verify  – Treffer gespeicherter Strategien vor dem Spiel festhalten (Verifikation);
              abgerechnet wird nach dem Spiel im results-Job
+8. real_xg – nachts echtes xG (expectedGoals) für ältere Spiele nachladen
 
 Erfolglose Abfragen landen in `fetch_attempts` und werden erst nach einer
 wachsenden Wartezeit erneut versucht — so blockieren Spiele ohne Daten
@@ -25,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from services.match_status import FINISHED_STATUS_CODES
+from services import real_xg_service
 from services import strategy_service as strat
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -246,6 +248,8 @@ class LivePipelineService:
         # 0 = Swisslos-Quoten nicht abholen
         self.swisslos_interval = 0 if not swisslos_interval else max(900, int(swisslos_interval))
         self._swisslos_thread: Optional[threading.Thread] = None
+        self._real_xg_thread: Optional[threading.Thread] = None
+        self._real_xg_done: Optional[str] = None  # Datum der Nacht, in der alle Lücken geprüft waren
         self.odds_refresh_hours = max(1, int(odds_refresh_hours))
         self.odds_refresh_batch = max(5, int(odds_refresh_batch))
         self.odds_final_batch = max(5, int(odds_final_batch))
@@ -759,7 +763,8 @@ class LivePipelineService:
             stats["xg_checked"] += 1
             self._sleep_api()
             try:
-                home_xg, away_xg = self._extract_match_xg(self.client.get_game(gid))
+                full = self.client.get_game(gid)
+                home_xg, away_xg = self._extract_match_xg(full)
             except Exception as e:
                 if not self._api_error(stats, "results[xg]", gid, e):
                     self._record_attempt(gid, "xg", False)
@@ -775,6 +780,7 @@ class LivePipelineService:
                     """,
                     (home_xg, away_xg, datetime.now().isoformat(), gid),
                 )
+                real_xg_service.store(conn, gid, *real_xg_service.extract(full))
                 conn.commit()
                 stats["xg_loaded"] += 1
             self._record_attempt(gid, "xg", ok)
@@ -844,7 +850,8 @@ class LivePipelineService:
         for lid, gid in rows:
             self._sleep_api()
             try:
-                home_xg, away_xg = self._extract_match_xg(self.client.get_game(int(gid)))
+                full = self.client.get_game(int(gid))
+                home_xg, away_xg = self._extract_match_xg(full)
             except Exception as e:
                 if "429" in str(e):
                     break
@@ -855,6 +862,7 @@ class LivePipelineService:
                     "UPDATE games SET calculated_xg_home = ?, calculated_xg_away = ?, updated_at = ? WHERE id = ?",
                     (home_xg, away_xg, datetime.now().isoformat(), int(gid)),
                 )
+                real_xg_service.store(conn, int(gid), *real_xg_service.extract(full))
             conn.execute(
                 """INSERT INTO xg_league_probe (league_id, has_xg, game_id, checked_at) VALUES (?, ?, ?, ?)
                    ON CONFLICT(league_id) DO UPDATE SET has_xg = excluded.has_xg, game_id = excluded.game_id,
@@ -1401,6 +1409,48 @@ class LivePipelineService:
             conn.close()
         return stats
 
+    # ── Job 8: echtes xG für ältere Spiele (nachts, eigener Thread) ───
+
+    def start_real_xg(self) -> bool:
+        now = datetime.now()
+        if now.hour not in real_xg_service.NIGHT_HOURS or self._real_xg_done == now.strftime("%Y-%m-%d"):
+            return False
+        if self._real_xg_thread is not None and self._real_xg_thread.is_alive():
+            return False
+        self._real_xg_thread = threading.Thread(target=self.job_real_xg, name="real-xg", daemon=True)
+        self._real_xg_thread.start()
+        return True
+
+    def job_real_xg(self) -> Dict[str, Any]:
+        from api.sstats_client import SStatsClient
+        from database import connect
+
+        conn = connect(os.path.join(ROOT, "data", "flashscore.db"))
+
+        def keep_going() -> bool:
+            return self.running and datetime.now().hour in real_xg_service.NIGHT_HOURS
+
+        try:
+            # eigener Client: die HTTP-Session des Haupt-Threads wird nicht geteilt
+            client = SStatsClient(base_url=self.client.base_url, api_key=self.client.api_key)
+            self.log(f"echtes xG: Start, {real_xg_service.missing_count(conn)} Spiele offen")
+            stats: Dict[str, Any] = real_xg_service.load_missing(client, conn, keep_going=keep_going, log=self.log)
+            stats["open"] = real_xg_service.missing_count(conn)
+            self.log(
+                f"echtes xG: geprüft={stats['checked']} geladen={stats['loaded']} ohne={stats['without']} "
+                f"fehler={stats['errors']} offen={stats['open']}"
+            )
+            self._jobs["real_xg"] = {"last_run": _now_iso(), "ok": True, "stats": stats}
+        except Exception as e:
+            stats = {"error": str(e)}
+            self.log(f"echtes xG: Fehler: {e}")
+            self._jobs["real_xg"] = {"last_run": _now_iso(), "ok": False, "error": str(e)}
+        finally:
+            conn.close()
+        if keep_going():  # fertig oder Fehler: erst in der nächsten Nacht wieder
+            self._real_xg_done = datetime.now().strftime("%Y-%m-%d")
+        return stats
+
     # ── Main loop ─────────────────────────────────────────────────────
 
     def run_forever(self) -> None:
@@ -1457,6 +1507,7 @@ class LivePipelineService:
                         self.job_verify()
                         next_verify = time.time() + self.verify_interval
                         self._write_status()
+                    self.start_real_xg()
                     if self.swisslos_interval and now >= next_swisslos:
                         if self.start_swisslos():
                             next_swisslos = time.time() + self.swisslos_interval
