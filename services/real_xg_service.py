@@ -99,6 +99,7 @@ def load_missing(
 ) -> Dict[str, int]:
     """Lücken füllen, neueste Spiele zuerst. Jedes Spiel wird einzeln gespeichert → jederzeit abbrechbar."""
     stats = {"checked": 0, "loaded": 0, "without": 0, "errors": 0}
+    limited = 0  # Rate-Limits in Folge: 1, 2, … höchstens 5 Minuten Pause
     while keep_going():
         batch = _missing(conn, 200)
         if not batch:
@@ -113,12 +114,15 @@ def load_missing(
             except Exception as e:
                 stats["errors"] += 1
                 if "429" in str(e):  # Anbieter bremst: Spiel bleibt fällig
-                    log("echtes xG: Rate-Limit — 5 Min Pause")
-                    sleep(300)
+                    limited += 1
+                    pause = 60 * min(limited, 5)
+                    log(f"echtes xG: Rate-Limit — {pause // 60} Min Pause")
+                    sleep(pause)
                 else:
                     _postpone(conn, gid, tomorrow)
                     conn.commit()
                 continue
+            limited = 0
             stats["checked"] += 1
             if store(conn, gid, home, away):
                 stats["loaded"] += 1

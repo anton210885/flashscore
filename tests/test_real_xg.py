@@ -71,7 +71,8 @@ def test_luecken_laden(conn):
 
 
 def test_rate_limit_laesst_spiel_offen(conn):
-    left = iter([True, True, False, False])
-    client = Client({3: Exception("429 Too Many Requests")})
-    rx.load_missing(client, conn, keep_going=lambda: next(left), log=lambda m: None, sleep=lambda s: None)
-    assert client.asked == [3] and rx.missing_count(conn) == 3
+    left = iter([True, True, True, False, False])
+    slept = []
+    client = Client({i: Exception("429 Too Many Requests") for i in (1, 2, 3)})
+    rx.load_missing(client, conn, keep_going=lambda: next(left), log=lambda m: None, sleep=slept.append)
+    assert client.asked == [3, 2] and slept == [1.0, 60, 1.0, 120] and rx.missing_count(conn) == 3
